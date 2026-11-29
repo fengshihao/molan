@@ -1,4 +1,4 @@
-  /* --- copy: 预览态复制保留 Markdown（加粗 / 列表 / 链接等） --- */
+  /* --- copy: 整段、多块、全选、表格写成 Markdown；一段里的纯文字不改写成 Markdown --- */
   let previewCopyLute = null;
   let copyGuardAt = 0;
 
@@ -91,6 +91,7 @@
     return { start: s, end: e };
   }
 
+  // 片段复制不再走源码扩张，避免把选中的「hello」扩成「**hello**」。
   function markdownFromPreviewSource(source, root, range) {
     const quote = range.toString();
     if (!String(quote || "").replace(/\s+/g, "")) return "";
@@ -110,35 +111,116 @@
     return /\|/.test(lines[0]) && /^\s*\|?[\s:|-]*-{3,}/.test(lines[1]);
   }
 
-  function tableElementFromRange(root, range) {
-    if (!root || !range) return null;
-    let node = range.commonAncestorContainer;
-    if (node?.nodeType === 3) node = node.parentElement;
-    const table = node?.closest?.("table");
-    if (!table || !root.contains(table)) return null;
-    return table;
+  function elementsTouchingRange(root, range, selector) {
+    if (!root || !range || !selector) return [];
+    return [...root.querySelectorAll(selector)].filter((el) => {
+      try { return range.intersectsNode(el); } catch (_) { return false; }
+    });
   }
 
-  function markdownFromPreviewTable(source, root, range) {
-    if (!root || !range || typeof topLevelBlocks !== "function" || typeof splitMdBlocks !== "function") {
-      return "";
+  function rangeCoversElement(range, el) {
+    if (!range || !el) return false;
+    const bound = document.createRange();
+    try { bound.selectNodeContents(el); } catch (_) { return false; }
+    let start = 0;
+    let end = 0;
+    try {
+      start = range.compareBoundaryPoints(Range.START_TO_START, bound);
+      end = range.compareBoundaryPoints(Range.END_TO_END, bound);
+    } catch (_) {
+      return false;
     }
-    const tableEl = tableElementFromRange(root, range);
-    if (!tableEl) return "";
+    if (start <= 0 && end >= 0) return true;
+    const host = range.commonAncestorContainer;
+    const hostEl = host?.nodeType === 1 ? host : host?.parentElement;
+    if (!hostEl || (hostEl !== el && !el.contains(hostEl))) return false;
+    if (start < 0 || end > 0) return false;
+    const selected = String(range.toString() || "").replace(/\s+/g, "");
+    const clone = el.cloneNode(true);
+    scrubPreviewCopyClone(clone);
+    const all = String(clone.textContent || "").replace(/\s+/g, "");
+    return selected.length > 0 && selected === all;
+  }
+
+  function rangeStaysInElement(range, el) {
+    if (!range || !el) return false;
+    const contains = (node) => node === el || el.contains(node);
+    if (contains(range.startContainer) && contains(range.endContainer)) return true;
+    if (range.startContainer !== el.parentElement || range.endContainer !== el.parentElement) return false;
+    try {
+      const bound = document.createRange();
+      bound.selectNode(el);
+      return range.compareBoundaryPoints(Range.START_TO_START, bound) >= 0
+        && range.compareBoundaryPoints(Range.END_TO_END, bound) <= 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function sourceMarkdownForTable(source, root, table) {
+    if (!table || typeof splitMdBlocks !== "function") return "";
     const mdBlocks = splitMdBlocks(source);
-    const blocks = topLevelBlocks(root);
-    const host = typeof closestTopBlock === "function" ? closestTopBlock(tableEl, root) : null;
+    const blocks = typeof topLevelBlocks === "function" ? topLevelBlocks(root) : [];
+    const host = typeof closestTopBlock === "function" ? closestTopBlock(table, root) : null;
     if (host && blocks.length && mdBlocks.length === blocks.length) {
       const idx = blocks.indexOf(host);
-      if (idx >= 0) {
-        const md = mdBlocks[idx]?.text;
-        if (isPipeTableMarkdown(md)) return md;
-      }
+      if (idx >= 0 && isPipeTableMarkdown(mdBlocks[idx]?.text)) return mdBlocks[idx].text;
     }
-    const anchor = flattenTableCopyAnchor(tableEl);
+    const anchor = flattenTableCopyAnchor(table);
     if (!anchor) return "";
     const hit = mdBlocks.find((b) => isPipeTableMarkdown(b.text) && tableMarkdownMatchesAnchor(b.text, anchor));
     return hit?.text || "";
+  }
+
+  function cellCopyMarkdown(cell) {
+    const clone = cell.cloneNode(true);
+    scrubPreviewCopyClone(clone);
+    const md = markdownFromPreviewHtml(clone.innerHTML);
+    const text = String(md || clone.textContent || "").replace(/\s+/g, " ").trim();
+    return text.replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
+  }
+
+  function markdownFromCellSelection(cells) {
+    const rows = [];
+    for (const cell of cells) {
+      const tr = cell.closest("tr");
+      if (!tr) continue;
+      let row = rows.find((item) => item.tr === tr);
+      if (!row) {
+        row = { tr, cells: [] };
+        rows.push(row);
+      }
+      if (!row.cells.includes(cell)) row.cells.push(cell);
+    }
+    if (!rows.length) return "";
+    const width = Math.max(...rows.map((row) => row.cells.length));
+    if (width < 1) return "";
+    const lines = rows.map((row) => {
+      const vals = row.cells.map(cellCopyMarkdown);
+      while (vals.length < width) vals.push("");
+      return `| ${vals.join(" | ")} |`;
+    });
+    const sep = `| ${Array.from({ length: width }, () => "---").join(" | ")} |`;
+    return [lines[0], sep, ...lines.slice(1)].join("\n");
+  }
+
+  function markdownFromPreviewTable(source, root, range) {
+    if (!root || !range) return "";
+    const tables = elementsTouchingRange(root, range, "table");
+    if (tables.length !== 1) return "";
+    const table = tables[0];
+    if (!rangeStaysInElement(range, table)) return "";
+    const cells = elementsTouchingRange(table, range, "th, td");
+    if (cells.length <= 1) return "";
+    const all = table.querySelectorAll("th, td").length;
+    const whole = cells.length === all || rangeCoversElement(range, table);
+    if (whole) {
+      const fromSource = sourceMarkdownForTable(source, root, table);
+      if (fromSource) return fromSource;
+      const fromHtml = markdownFromPreviewHtml(table.outerHTML);
+      if (isPipeTableMarkdown(fromHtml)) return fromHtml;
+    }
+    return markdownFromCellSelection(cells);
   }
 
   function flattenTableCopyAnchor(table) {
@@ -156,46 +238,114 @@
     return cells.every((cell) => compact.includes(cell.replace(/\s+/g, " ")));
   }
 
+  function previewBlockTouched(range, block) {
+    let clipped = null;
+    try { clipped = clipRangeToElement(block, range); } catch (_) { clipped = null; }
+    const overlap = String(clipped?.toString() || "").replace(/\s+/g, "");
+    if (overlap) return true;
+    const structural = block.querySelector?.("table, img, pre, .katex, .katex-display");
+    if (!structural) return false;
+    try {
+      return range.intersectsNode(block)
+        && (rangeCoversElement(range, block) || rangeCoversElement(range, structural) || range.intersectsNode(structural));
+    } catch (_) {
+      return false;
+    }
+  }
+
   function markdownFromPreviewBlocks(source, root, range) {
     if (typeof topLevelBlocks !== "function" || typeof splitMdBlocks !== "function") return "";
     const blocks = topLevelBlocks(root);
     const mdBlocks = splitMdBlocks(source);
     if (!blocks.length || mdBlocks.length !== blocks.length) return "";
-    let first = -1;
-    let last = -1;
+    const hit = [];
     for (let i = 0; i < blocks.length; i += 1) {
-      try {
-        if (!range.intersectsNode(blocks[i])) continue;
-      } catch (_) {
-        continue;
-      }
-      if (first < 0) first = i;
-      last = i;
+      if (!previewBlockTouched(range, blocks[i])) continue;
+      if (!rangeCoversElement(range, blocks[i])) return "";
+      hit.push(i);
     }
-    if (first < 0) return "";
-    const firstBlock = blocks[first];
-    const lastBlock = blocks[last];
-    try {
-      const startCmp = range.compareBoundaryPoints(Range.START_TO_START, (() => {
-        const r = document.createRange();
-        r.selectNodeContents(firstBlock);
-        return r;
-      })());
-      const endCmp = range.compareBoundaryPoints(Range.END_TO_END, (() => {
-        const r = document.createRange();
-        r.selectNodeContents(lastBlock);
-        return r;
-      })());
-      // 只在几乎整块选中时走块级回退，避免半段选中却整段复制
-      if (startCmp > 0 || endCmp < 0) {
-        const selected = collapseWs(range.toString());
-        const covered = collapseWs(mdBlocks.slice(first, last + 1).map((b) => b.text).join("\n"));
-        if (!selected || !covered || selected.length < covered.length * 0.85) return "";
-      }
-    } catch (_) {
-      return "";
+    if (!hit.length) return "";
+    for (let i = 1; i < hit.length; i += 1) {
+      if (hit[i] !== hit[i - 1] + 1) return "";
     }
-    return mdBlocks.slice(first, last + 1).map((b) => b.text).join("\n\n");
+    return mdBlocks.slice(hit[0], hit[hit.length - 1] + 1).map((b) => b.text).join("\n\n");
+  }
+
+  const COPY_FORMAT_SELECTOR = [
+    "strong", "b", "em", "i", "del", "s", "strike", "code", "a", "img",
+    "sub", "sup", "mark", "kbd", "table", "pre", "ul", "ol", "li",
+    "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "hr",
+    ".katex", ".katex-display", ".language-math", "[data-math]",
+  ].join(", ");
+
+  function visibleCopyNodes(box) {
+    return [...box.childNodes].filter((node) => {
+      if (node.nodeType === 3) return /\S/.test(node.textContent || "");
+      if (node.nodeType !== 1) return false;
+      return !node.matches?.("br");
+    });
+  }
+
+  function isPlainTextSelection(range) {
+    let frag;
+    try { frag = range.cloneContents(); } catch (_) { return true; }
+    const box = document.createElement("div");
+    box.appendChild(frag);
+    scrubPreviewCopyClone(box);
+    const nodes = visibleCopyNodes(box);
+    if (nodes.length === 0) return true;
+    if (nodes.length === 1 && nodes[0].nodeType === 3) return true;
+    // 单独一个加粗、链接或行内代码，复制的是可见文字，不是它的 Markdown
+    if (nodes.length === 1 && nodes[0].nodeType === 1) {
+      const el = nodes[0];
+      if (el.matches?.("img, table, pre, ul, ol, li, blockquote, h1, h2, h3, h4, h5, h6, hr, .katex, .katex-display")) {
+        return false;
+      }
+      if (el.querySelector?.(COPY_FORMAT_SELECTOR)) return false;
+      return true;
+    }
+    return false;
+  }
+
+  function markdownFromListItems(block, items) {
+    const list = block.matches?.("ul, ol") ? block : block.querySelector?.(":scope > ul, :scope > ol");
+    const tag = list?.tagName === "OL" ? "ol" : "ul";
+    const wrap = document.createElement(tag);
+    if (tag === "ol" && list) {
+      const all = [...list.querySelectorAll(":scope > li")];
+      const start = all.indexOf(items[0]);
+      if (start > 0) wrap.setAttribute("start", String(start + 1));
+    }
+    items.forEach((li) => wrap.appendChild(li.cloneNode(true)));
+    scrubPreviewCopyClone(wrap);
+    return markdownFromPreviewHtml(wrap.outerHTML);
+  }
+
+  function markdownFromPartialStructure(root, range) {
+    if (typeof topLevelBlocks !== "function") return "";
+    const hit = topLevelBlocks(root).filter((block) => previewBlockTouched(range, block));
+    if (hit.length !== 1 || rangeCoversElement(range, hit[0])) return "";
+    const block = hit[0];
+    const list = block.matches?.("ul, ol") ? block : block.querySelector?.(":scope > ul, :scope > ol");
+    const items = list
+      ? [...list.querySelectorAll(":scope > li")].filter((li) => {
+        try { return range.intersectsNode(li); } catch (_) { return false; }
+      })
+      : [];
+    if (items.length && items.every((li) => rangeCoversElement(range, li))) {
+      return markdownFromListItems(list || block, items);
+    }
+    return "";
+  }
+
+  function plainCodeFragment(root, range) {
+    const startPre = preFromBoundary(range.startContainer, range.startOffset, true);
+    const endPre = preFromBoundary(range.endContainer, range.endOffset, false);
+    if (!startPre || startPre !== endPre || !root.contains(startPre)) return false;
+    if (rangeCoversElement(range, startPre)) return false;
+    const code = startPre.querySelector("code");
+    if (code && rangeCoversElement(range, code)) return false;
+    return true;
   }
 
   function normalizeCodeText(text) {
@@ -369,6 +519,7 @@
     if (!code) return "";
     const clipped = clipRangeToElement(code, range);
     if (!clipped) return "";
+    if (!rangeCoversElement(range, code) && !rangeCoversElement(range, startPre)) return "";
     return fencedMarkdownForCodeSelection(
       source,
       clipped.toString(),
@@ -377,219 +528,58 @@
     );
   }
 
-  function normalizeTex(value) {
-    return String(value || "")
-      .replace(/^\s*\\displaystyle\s*/, "")
-      .replace(/\s+/g, "")
-      .trim();
-  }
-
-  function findMathSpansInSource(source) {
-    const src = String(source || "");
-    const hits = [];
-    let i = 0;
-    const atLineStart = (index) => index === 0 || src[index - 1] === "\n";
-    while (i < src.length) {
-      if (atLineStart(i)) {
-        const indent = src.slice(i).match(/^ {0,3}(`{3,}|~{3,})/);
-        if (indent) {
-          const fence = indent[1];
-          const nl = src.indexOf("\n", i + indent[0].length);
-          if (nl < 0) break;
-          const close = src.indexOf(`\n${fence}`, nl);
-          if (close < 0) break;
-          i = close + 1 + fence.length;
-          continue;
-        }
-      }
-      if (src[i] === "`") {
-        let ticks = 1;
-        while (src[i + ticks] === "`") ticks += 1;
-        const close = src.indexOf("`".repeat(ticks), i + ticks);
-        i = close < 0 ? src.length : close + ticks;
-        continue;
-      }
-      if (src.startsWith("$$", i) && src[i - 1] !== "\\") {
-        const close = src.indexOf("$$", i + 2);
-        if (close < 0) break;
-        hits.push({
-          start: i,
-          end: close + 2,
-          display: true,
-          tex: src.slice(i + 2, close),
-          raw: src.slice(i, close + 2),
-        });
-        i = close + 2;
-        continue;
-      }
-      if (src[i] === "$" && src[i - 1] !== "\\") {
-        let close = i + 1;
-        let found = -1;
-        while (close < src.length) {
-          if (src[close] === "\n") break;
-          if (src[close] === "$" && src[close - 1] !== "\\") {
-            found = close;
-            break;
-          }
-          close += 1;
-        }
-        if (found < 0) {
-          i += 1;
-          continue;
-        }
-        const tex = src.slice(i + 1, found);
-        if (tex) {
-          hits.push({
-            start: i,
-            end: found + 1,
-            display: false,
-            tex,
-            raw: src.slice(i, found + 1),
-          });
-        }
-        i = found + 1;
-        continue;
-      }
-      i += 1;
-    }
-    return hits;
-  }
-
-  function pickMathRawFromSource(source, texHint, displayHint, blockRaw) {
-    const hits = findMathSpansInSource(source);
-    if (!hits.length) return "";
-    const want = normalizeTex(texHint);
-    let pool = want ? hits.filter((hit) => normalizeTex(hit.tex) === want) : hits;
-    if (!pool.length) return "";
-    if (displayHint === true) {
-      const display = pool.filter((hit) => hit.display);
-      if (display.length) pool = display;
-    } else if (displayHint === false) {
-      const inline = pool.filter((hit) => !hit.display);
-      if (inline.length) pool = inline;
-    }
-    const block = String(blockRaw || "");
-    if (pool.length > 1 && block) {
-      const inBlock = pool.filter((hit) => block.includes(hit.raw));
-      if (inBlock.length) pool = inBlock;
-    }
-    if (pool.length === 1) return pool[0].raw;
-    if (block) {
-      const blockHits = findMathSpansInSource(block);
-      const matched = want
-        ? blockHits.filter((hit) => normalizeTex(hit.tex) === want)
-        : blockHits;
-      if (matched.length === 1) return matched[0].raw;
-      const trimmed = block.trim();
-      if (/^\$\$[\s\S]*\$\$$/.test(trimmed)) return trimmed;
-    }
-    return "";
-  }
-
-  function isDisplayMathEl(el) {
-    if (!el) return false;
-    if (el.classList?.contains("katex-display")) return true;
-    if (el.getAttribute?.("data-type") === "math-block") return true;
-    if (el.classList?.contains("language-math") && el.tagName !== "SPAN") return true;
-    return !!el.closest?.(".katex-display, [data-type='math-block'], div.language-math, pre.language-math");
-  }
-
-  function mathHostsInRange(root, range) {
-    if (!root || !range) return [];
-    const selector = ".katex-display, [data-type='math-block'], .language-math, [data-type='math-inline'], .katex";
-    const seen = [];
-    root.querySelectorAll(selector).forEach((el) => {
-      try {
-        if (!range.intersectsNode(el)) return;
-      } catch (_) {
-        return;
-      }
-      seen.push(el);
-    });
-    return seen.filter((el) => !seen.some((other) => other !== el && other.contains(el)));
-  }
-
-  function texFromMathEl(el) {
-    const dataEl = el?.hasAttribute?.("data-math") ? el : el?.closest?.("[data-math]");
-    const dataMath = dataEl?.getAttribute?.("data-math");
-    if (dataMath) return String(dataMath).trim();
-    const ann = el?.querySelector?.('annotation[encoding="application/x-tex"]');
-    if (ann) return String(ann.textContent || "").trim();
-    const code = el?.matches?.("code") ? el : el?.querySelector?.("code");
-    if (code && !code.querySelector(".katex")) return String(code.textContent || "").trim();
-    return "";
-  }
-
-  function selectionIsMostlyMath(range, mathEl) {
-    let node = range.commonAncestorContainer;
-    if (node?.nodeType === 3) node = node.parentElement;
-    if (mathEl.contains(node) || node === mathEl) return true;
+  function selectionHasImage(range) {
     try {
-      const wrap = document.createElement("div");
-      wrap.appendChild(range.cloneContents());
-      wrap.querySelectorAll(".katex, .katex-display, .language-math, [data-type='math-inline'], [data-type='math-block']").forEach((el) => el.remove());
-      wrap.querySelectorAll("annotation").forEach((el) => el.remove());
-      return collapseWs(wrap.textContent).length <= 2;
+      const box = document.createElement("div");
+      box.appendChild(range.cloneContents());
+      return !!box.querySelector("img");
     } catch (_) {
       return false;
     }
   }
 
-  function mathBlockRawFromMap(source, root, mathEl) {
-    if (typeof topLevelBlocks !== "function" || typeof splitMdBlocks !== "function") return "";
-    const host = typeof closestTopBlock === "function" ? closestTopBlock(mathEl, root) : null;
-    const blocks = topLevelBlocks(root);
-    const mdBlocks = splitMdBlocks(source);
-    if (!host || mdBlocks.length !== blocks.length) return "";
-    const idx = blocks.indexOf(host);
-    if (idx < 0) return "";
-    return mdBlocks[idx]?.text || "";
-  }
-
-  function markdownFromPreviewMath(source, root, range) {
-    if (!root || !range || range.collapsed) return "";
-    const hosts = mathHostsInRange(root, range);
-    if (hosts.length !== 1) return "";
-    const mathEl = hosts[0];
-    if (!selectionIsMostlyMath(range, mathEl)) return "";
-    const blockRaw = mathBlockRawFromMap(source, root, mathEl);
-    return pickMathRawFromSource(
-      source,
-      texFromMathEl(mathEl),
-      isDisplayMathEl(mathEl),
-      blockRaw,
-    );
-  }
-
   function markdownFromPreviewSelection(root, range, source) {
     if (!root || !range) return "";
     const clipped = typeof clipRangeToRoot === "function" ? clipRangeToRoot(root, range) : range;
-    const fromCode = markdownFromPreviewCode(source, root, clipped);
-    if (fromCode) return fromCode;
-    const fromMath = markdownFromPreviewMath(source, root, clipped);
-    if (fromMath) return fromMath;
+    const visible = String(clipped.toString() || "");
+    if (!visible.replace(/\s+/g, "") && !selectionHasImage(clipped)) return "";
+
+    if (rangeCoversElement(clipped, root)) {
+      const full = String(source || "").replace(/^\n+/, "").replace(/\n+$/, "");
+      if (full) return full;
+    }
+
+    // 代码块里拖一段，复制可见文本；整块才带围栏
+    if (plainCodeFragment(root, clipped)) return "";
+
+    const mathHosts = mathHostsInRange(root, clipped);
+    if (mathHosts.length === 1 && selectionIsMostlyMath(clipped, mathHosts[0])) {
+      return markdownFromPreviewMath(source, root, clipped) || "";
+    }
+
     const fromTable = markdownFromPreviewTable(source, root, clipped);
     if (fromTable) return fromTable;
 
-    const fromSource = markdownFromPreviewSource(source, root, clipped);
+    const fromCode = markdownFromPreviewCode(source, root, clipped);
+    if (fromCode) return fromCode;
+
+    const fromBlocks = markdownFromPreviewBlocks(source, root, clipped);
+    if (fromBlocks) return fromBlocks;
+
+    const fromPartial = markdownFromPartialStructure(root, clipped);
+    if (fromPartial) return fromPartial;
+
+    // 一段里的纯文字不改写成 Markdown。跨元素、多种格式仍保留标记
+    if (isPlainTextSelection(clipped)) return "";
+
     const temp = document.createElement("div");
     try {
       temp.appendChild(clipped.cloneContents());
     } catch (_) {
-      return fromSource || String(clipped.toString() || "");
+      return "";
     }
     scrubPreviewCopyClone(temp);
-    const fromHtml = markdownFromPreviewHtml(temp.innerHTML);
-    const fromBlocks = markdownFromPreviewBlocks(source, root, clipped);
-    const plain = String(clipped.toString() || "");
-
-    // 优先保留原文切片（含 ** / 链接 / 列表符）；HTML2Md 处理跨格式混选；整块作回退
-    const ranked = [fromSource, fromHtml, fromBlocks]
-      .map((v) => String(v || "").replace(/\s+$/g, "").replace(/^\n+/, ""))
-      .filter(Boolean);
-    if (!ranked.length) return plain;
-    const rich = ranked.find((v) => /(?:\*\*|__|~~|`|\[[^\]]+\]\([^)]+\)|^ {0,3}([-*+]|\d+[.)])\s|^#{1,6}\s)/m.test(v));
-    return rich || ranked[0] || plain;
+    return markdownFromPreviewHtml(temp.innerHTML) || "";
   }
 
   function writePreviewCopy(text, event) {

@@ -163,7 +163,7 @@ test("预览双击选中段落，Alt+双击进入编辑", () => {
   assert.match(src, /molan-gesture-hint === "off"|GESTURE_HINT_KEY/);
 });
 
-test("预览复制保留 Markdown 标记", () => {
+test("预览复制：片段是可见文本，整段和表格保留 Markdown", () => {
   const src = editorSrc();
   assert.match(src, /function bindPreviewCopy/);
   assert.match(src, /function markdownFromPreviewSelection/);

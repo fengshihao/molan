@@ -245,25 +245,193 @@ async function main() {
       selectRange(inlineRange);
       const inline = copyNow();
       await wait(120);
+      const para = inlineCode?.closest("p, li, blockquote, h1, h2, h3, h4, h5, h6") || inlineCode?.parentElement;
+      const paraRange = document.createRange();
+      paraRange.selectNodeContents(para);
+      selectRange(paraRange);
+      const paragraph = copyNow();
+      await wait(120);
       selectRange(rangeForNeedle(root, "段落后面"));
       const prose = copyNow();
-      return { full, partial, inline, prose, lang: code.className };
+      return { full, partial, inline, paragraph, prose, lang: code.className };
     });
     assert(
       codeCopy.full === "```js\nconst molan = 1;\nconsole.log(molan);\n```",
       `拖选整段代码应带 js 围栏，实际「${codeCopy.full}」 class=${codeCopy.lang}`,
     );
     assert(
-      codeCopy.partial === "```js\nconsole.log\n```",
-      `拖选代码片段应带同一语言围栏，实际「${codeCopy.partial}」`,
+      codeCopy.partial === "",
+      `拖选代码片段应保持可见文本、不包代码围栏，实际「${codeCopy.partial}」`,
     );
     assert(
-      codeCopy.inline === "`molan`" && !codeCopy.inline.startsWith("```"),
-      `行内代码仍是短反引号，实际「${codeCopy.inline}」`,
+      codeCopy.inline === "",
+      `单独复制行内代码应保持可见文本，实际「${codeCopy.inline}」`,
+    );
+    assert(
+      codeCopy.paragraph.includes("`molan`"),
+      `整段复制应保留行内代码标记，实际「${codeCopy.paragraph}」`,
     );
     assert(
       codeCopy.prose === "" || codeCopy.prose === "段落后面。",
       `普通段落复制不包代码围栏，实际「${codeCopy.prose}」`,
+    );
+
+    await page.evaluate(async () => {
+      await window.__molan.setValue([
+        "普通的**加粗**句子。",
+        "",
+        "- 一项说明",
+        "- 二项",
+        "",
+        "| 名 | 值 |",
+        "| --- | --- |",
+        "| 甲 | 1 |",
+        "| 乙 | 2 |",
+      ].join("\n"), true);
+    });
+    await page.waitForSelector("#molanPreviewBody table td", { timeout: 15000 });
+    const richCopy = await page.evaluate(async () => {
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      window.__richCopies = [];
+      window.__molanHostCopyText = (text) => { window.__richCopies.push(String(text ?? "")); };
+      const copyNow = () => {
+        const before = window.__richCopies.length;
+        document.dispatchEvent(new ClipboardEvent("copy", { bubbles: true, cancelable: true }));
+        return window.__richCopies.length > before ? window.__richCopies[window.__richCopies.length - 1] : "";
+      };
+      const selectRange = (range) => {
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+      };
+      const rangeForNeedle = (rootNode, needle) => {
+        const full = rootNode.textContent || "";
+        const at = full.indexOf(needle);
+        if (at < 0) return null;
+        const walker = document.createTreeWalker(rootNode, NodeFilter.SHOW_TEXT);
+        let seen = 0;
+        let startNode = null;
+        let startOffset = 0;
+        let endNode = null;
+        let endOffset = 0;
+        const endAt = at + needle.length;
+        let node = walker.nextNode();
+        while (node) {
+          const text = node.textContent || "";
+          const next = seen + text.length;
+          if (!startNode && at >= seen && at <= next) {
+            startNode = node;
+            startOffset = at - seen;
+          }
+          if (startNode && endAt >= seen && endAt <= next) {
+            endNode = node;
+            endOffset = endAt - seen;
+            break;
+          }
+          seen = next;
+          node = walker.nextNode();
+        }
+        if (!startNode || !endNode) return null;
+        const range = document.createRange();
+        range.setStart(startNode, startOffset);
+        range.setEnd(endNode, endOffset);
+        return range;
+      };
+      const root = document.getElementById("molanPreviewBody");
+      const word = rangeForNeedle(root, "加粗");
+      selectRange(word);
+      const boldWord = copyNow();
+      await wait(120);
+      const para = [...root.querySelectorAll("p")].find((el) => (el.textContent || "").includes("加粗"));
+      const paraRange = document.createRange();
+      paraRange.selectNodeContents(para);
+      selectRange(paraRange);
+      const boldPara = copyNow();
+      await wait(120);
+      const mixed = rangeForNeedle(root, "的加粗句");
+      selectRange(mixed);
+      const mixedInline = copyNow();
+      await wait(120);
+      const list = root.querySelector("ul, ol");
+      const listRange = document.createRange();
+      listRange.selectNodeContents(list);
+      selectRange(listRange);
+      const listMd = copyNow();
+      await wait(120);
+      const itemWord = rangeForNeedle(list, "说明");
+      selectRange(itemWord);
+      const listWord = copyNow();
+      await wait(120);
+      const item = list.querySelectorAll("li")[1];
+      const itemRange = document.createRange();
+      itemRange.selectNodeContents(item);
+      selectRange(itemRange);
+      const itemMd = copyNow();
+      await wait(120);
+      const table = root.querySelector("table");
+      const tableRange = document.createRange();
+      tableRange.selectNodeContents(table);
+      selectRange(tableRange);
+      const tableMd = copyNow();
+      await wait(120);
+      const cell = [...table.querySelectorAll("td")].find((el) => (el.textContent || "").trim() === "甲");
+      const cellRange = document.createRange();
+      cellRange.selectNodeContents(cell);
+      selectRange(cellRange);
+      const cellText = copyNow();
+      await wait(120);
+      const allRange = document.createRange();
+      allRange.selectNodeContents(root);
+      selectRange(allRange);
+      const allMd = copyNow();
+      return {
+        boldWord,
+        boldPara,
+        mixedInline,
+        listMd,
+        listWord,
+        itemMd,
+        tableMd,
+        cellText,
+        allMd,
+        tableTag: table?.tagName || "",
+      };
+    });
+    assert(
+      richCopy.boldWord === "",
+      `只复制加粗里的文字应保持可见文本，实际「${richCopy.boldWord}」`,
+    );
+    assert(
+      richCopy.boldPara.includes("**加粗**"),
+      `整段复制应保留加粗标记，实际「${richCopy.boldPara}」`,
+    );
+    assert(
+      richCopy.mixedInline.includes("**加粗**"),
+      `跨文字和加粗应保留标记，实际「${richCopy.mixedInline}」`,
+    );
+    assert(
+      richCopy.listMd.includes("- 一项说明") && richCopy.listMd.includes("- 二项"),
+      `整份列表应复制为 Markdown，实际「${richCopy.listMd}」`,
+    );
+    assert(
+      richCopy.listWord === "",
+      `列表里只复制文字应保持可见文本，实际「${richCopy.listWord}」`,
+    );
+    assert(
+      /[-*] 二项/.test(richCopy.itemMd),
+      `选中整条列表项应复制为 Markdown，实际「${richCopy.itemMd}」`,
+    );
+    assert(
+      richCopy.tableMd.includes("|") && richCopy.tableMd.includes("甲") && richCopy.tableMd.includes("---"),
+      `选中表格应复制为 Markdown 表，实际「${richCopy.tableMd}」 tag=${richCopy.tableTag}`,
+    );
+    assert(
+      !richCopy.cellText.includes("|"),
+      `表格里只复制一格应保持可见文本，实际「${richCopy.cellText}」`,
+    );
+    assert(
+      richCopy.allMd.includes("**加粗**") && richCopy.allMd.includes("| 甲 |") && richCopy.allMd.includes("- 一项"),
+      `全选应复制整篇 Markdown，实际「${richCopy.allMd}」`,
     );
 
     await page.evaluate(async () => {
@@ -278,6 +446,7 @@ async function main() {
     await page.waitForSelector("#molanPreviewBody .katex", { timeout: 15000 });
     const mathCopy = await page.evaluate(async () => {
       const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      await wait(160);
       window.__mathCopies = [];
       window.__molanHostCopyText = (text) => { window.__mathCopies.push(String(text ?? "")); };
       const copyNow = () => {
