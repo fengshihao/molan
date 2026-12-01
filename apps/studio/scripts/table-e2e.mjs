@@ -353,6 +353,98 @@ async function main() {
       scrolledToolbar.barBottom <= scrolledToolbar.tableTop,
       `滚动后工具栏整体在表格上方（barBottom=${Math.round(scrolledToolbar.barBottom)} tableTop=${Math.round(scrolledToolbar.tableTop)}）`,
     );
+
+    // #26 长表里编辑靠下的格子：浮条跟着这一行，不把视口拽走，滚轮仍可上下滚
+    {
+      const tallMd = [
+        "| H | H |",
+        "| --- | --- |",
+        ...Array.from({ length: 40 }, (_, i) => `| R${i} | x |`),
+        "",
+        ...Array.from({ length: 6 }, () => "表后段落。"),
+      ].join("\n");
+      await page.evaluate((md) => window.__molan.setValue(md, true), tallMd);
+      await sleep(400);
+      const before = await page.evaluate(() => {
+        const scroller = document.querySelector(".vditor-ir");
+        const cell = document.querySelectorAll(".vditor-ir table td")[18];
+        if (!scroller || !cell) return null;
+        const box = scroller.getBoundingClientRect();
+        const rect = cell.getBoundingClientRect();
+        scroller.scrollTop += rect.top - box.top - box.height * 0.45;
+        return scroller.scrollTop;
+      });
+      await sleep(80);
+      await page.evaluate(() => {
+        const cell = document.querySelectorAll(".vditor-ir table td")[18];
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        range.collapse(true);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+      });
+      await page.waitForSelector("#molanTableToolbar:not([hidden])", { timeout: 5000 });
+      await sleep(80);
+      const placed = await page.evaluate(() => {
+        const scroller = document.querySelector(".vditor-ir");
+        const bar = document.getElementById("molanTableToolbar");
+        const cell = document.querySelectorAll(".vditor-ir table td")[18];
+        const box = scroller.getBoundingClientRect();
+        const cellRect = cell.getBoundingClientRect();
+        const barRect = bar.getBoundingClientRect();
+        return {
+          scrollTop: scroller.scrollTop,
+          max: Math.max(0, scroller.scrollHeight - scroller.clientHeight),
+          barHidden: bar.hidden,
+          barBottom: barRect.bottom,
+          cellTop: cellRect.top,
+          cellVisible: cellRect.bottom > box.top + 4 && cellRect.top < box.bottom - 4,
+        };
+      });
+      assert(before > 80, `靠下单元格已滚进视口中部（scrollTop=${before}）`);
+      assert(!placed.barHidden, "编辑靠下单元格时工具条出现");
+      assert(
+        Math.abs(placed.scrollTop - before) < 80,
+        `工具条不应把视口拽走（before=${Math.round(before)} after=${Math.round(placed.scrollTop)}）`,
+      );
+      assert(placed.cellVisible, "正在编辑的单元格仍在视口内");
+      assert(
+        placed.cellTop > 80,
+        `正在编辑的格子不应被挤到贴顶或屏幕外（cellTop=${Math.round(placed.cellTop)}）`,
+      );
+      const wheeled = await page.evaluate(async () => {
+        const scroller = document.querySelector(".vditor-ir");
+        const bar = document.getElementById("molanTableToolbar");
+        const table = document.querySelector(".vditor-ir table");
+        const start = scroller.scrollTop;
+        bar.dispatchEvent(new WheelEvent("wheel", { deltaY: 280, bubbles: true, cancelable: true }));
+        const afterBar = scroller.scrollTop;
+        table.dispatchEvent(new WheelEvent("wheel", { deltaY: 280, bubbles: true, cancelable: true }));
+        const afterTable = scroller.scrollTop;
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        table.dispatchEvent(new WheelEvent("wheel", { deltaY: -200, bubbles: true, cancelable: true }));
+        return {
+          start,
+          afterBar,
+          afterTable,
+          afterUp: scroller.scrollTop,
+          settled: scroller.scrollTop,
+        };
+      });
+      assert(
+        wheeled.afterBar > wheeled.start + 40,
+        `滚轮在工具条上应能向下滚（${Math.round(wheeled.start)} → ${Math.round(wheeled.afterBar)}）`,
+      );
+      assert(
+        wheeled.afterTable > wheeled.afterBar + 40,
+        `滚轮在表格上应能继续向下滚（${Math.round(wheeled.afterBar)} → ${Math.round(wheeled.afterTable)}）`,
+      );
+      assert(
+        wheeled.afterUp < wheeled.afterTable - 40,
+        `滚轮应能向上滚回（${Math.round(wheeled.afterTable)} → ${Math.round(wheeled.afterUp)}）`,
+      );
+    }
   } catch (err) {
     await shot("error").catch(() => {});
     failures.push(err.stack || String(err));

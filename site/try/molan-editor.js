@@ -2282,15 +2282,25 @@
     return true;
   }
 
-  function positionTableToolbar(bar, table) {
+  /**
+   * 浮条放在表格上方。
+   * 只有表头就在视口上沿时，才向上让出一行的高度，避免盖住第一行。
+   * 表头已经滚出视口时不再把整张表拉回来，否则正在编辑的格子会被挤到屏幕下沿，
+   * 之后每次滚动又被拉回，看起来就像浮条挡住了滚动（#26）。
+   */
+  function positionTableToolbar(bar, table, opts = {}) {
     if (!bar || !table) return;
-    let tableRect = table.getBoundingClientRect();
     const gap = 8;
     const minTop = 8;
+    if (bar.hidden) bar.hidden = false;
+    let tableRect = table.getBoundingClientRect();
+    if (tableRect.bottom <= minTop || tableRect.top >= window.innerHeight - minTop) {
+      bar.hidden = true;
+      return;
+    }
     let top = tableRect.top - bar.offsetHeight - gap;
-    if (top < minTop) {
-      // 上方放不下：先向上滚动露出表格上方的空间（工具栏是临时浮层，
-      // 允许盖住上方工具栏区域，但不允许盖住表格内容行）
+    const headerNearTop = tableRect.top > -(bar.offsetHeight + gap);
+    if (opts.adjustScroll && top < minTop && headerNearTop) {
       if (scrollHostUpForToolbar(table, minTop - top)) {
         tableRect = table.getBoundingClientRect();
         top = tableRect.top - bar.offsetHeight - gap;
@@ -2367,7 +2377,7 @@
         deleteRowBtn.classList.toggle("is-disabled", locked);
       }
       bar.hidden = false;
-      positionTableToolbar(bar, table);
+      positionTableToolbar(bar, table, { adjustScroll: true });
     };
 
     const scheduleSync = () => {
@@ -2378,20 +2388,40 @@
       });
     };
 
+    const followToolbar = () => {
+      if (!lastCell?.isConnected) return;
+      const cell = tableCellFromNode(window.getSelection()?.anchorNode);
+      if (cell !== lastCell) return;
+      positionTableToolbar(bar, lastCell.closest("table"), { adjustScroll: false });
+    };
+
     document.addEventListener("selectionchange", scheduleSync);
     root.addEventListener("keyup", scheduleSync);
     root.addEventListener("mouseup", scheduleSync);
-    // 纵向由 .vditor-ir（或外层 overflow 容器）滚动；scroll 不冒泡，捕获阶段跟随
-    document.addEventListener("scroll", () => {
-      if (!bar.hidden && lastCell?.isConnected) {
-        positionTableToolbar(bar, lastCell.closest("table"));
-      }
-    }, { passive: true, capture: true });
-    window.addEventListener("resize", () => {
-      if (!bar.hidden && lastCell?.isConnected) {
-        positionTableToolbar(bar, lastCell.closest("table"));
-      }
-    });
+    // 纵向由 .vditor-ir（或外层 overflow 容器）滚动；scroll 不冒泡，捕获阶段跟随。
+    // 这里只搬浮条，不改 scrollTop（#26）。
+    document.addEventListener("scroll", followToolbar, { passive: true, capture: true });
+    window.addEventListener("resize", followToolbar);
+
+    const scrollFromWheel = (e, fromEl) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      const scroller = irVerticalScroller(fromEl, root);
+      if (!scroller) return;
+      const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      if (max <= 0) return;
+      const next = Math.max(0, Math.min(max, scroller.scrollTop + e.deltaY));
+      if (next === scroller.scrollTop) return;
+      e.preventDefault();
+      scroller.scrollTop = next;
+    };
+
+    // 浮条在 document.body 上，不在编辑区滚动容器里；滚轮落在按钮上要转给编辑区（#26）
+    bar.addEventListener("wheel", (e) => {
+      const vditor = getVditor?.();
+      if (root.classList.contains("is-preview") || currentEditorMode(vditor) !== "ir") return;
+      if (bar.hidden) return;
+      scrollFromWheel(e, lastCell || e.target);
+    }, { passive: false });
 
     bar.addEventListener("mousedown", (e) => {
       e.preventDefault();
@@ -2420,15 +2450,7 @@
       const vditor = getVditor?.();
       if (root.classList.contains("is-preview") || currentEditorMode(vditor) !== "ir") return;
       if (!e.target?.closest?.(".vditor-ir table")) return;
-      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-      const scroller = irVerticalScroller(e.target, root);
-      if (!scroller) return;
-      const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-      if (max <= 0) return;
-      const next = Math.max(0, Math.min(max, scroller.scrollTop + e.deltaY));
-      if (next === scroller.scrollTop) return;
-      e.preventDefault();
-      scroller.scrollTop = next;
+      scrollFromWheel(e, e.target);
     }, { passive: false, capture: true });
 
     document.addEventListener("keydown", (e) => {
