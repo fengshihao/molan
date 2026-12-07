@@ -22,6 +22,17 @@ assert(
   "selector includes *.md",
 );
 assert(existsSync(join(root, "icon.png")), "marketplace icon.png");
+assert(existsSync(join(root, "media/sidebar-icon.svg")), "side preview icon");
+assert(
+  pkg.contributes.viewsContainers?.secondarySidebar?.some((c) => c.id === "molan-side-preview"),
+  "secondarySidebar view container registered",
+);
+assert(
+  pkg.contributes.views?.["molan-side-preview"]?.some(
+    (v) => v.id === "molan.sidePreview" && v.type === "webview",
+  ),
+  "side preview webview view registered",
+);
 assert(existsSync(join(root, "LICENSE")), "LICENSE");
 assert(existsSync(join(root, "media/molan.css")), "synced molan.css");
 assert(existsSync(join(root, "media/molan-editor.js")), "synced molan-editor.js");
@@ -58,6 +69,8 @@ assert(!/\brequire\(["']zod["']\)/.test(js), "zod must be bundled into out/exten
   assert(zodPath, "zod is installed for compiling the extension");
 }
 assert(js.includes("molan.markdownEditor"), "compiled viewType");
+assert(js.includes("molan.sidePreview"), "compiled side preview viewType");
+assert(js.includes("molan.openPreviewInSidePanel"), "side preview command registered");
 assert(js.includes("molan-host-vscode"), "webview host class");
 assert(js.includes("__MOLAN_VDITOR_CDN__"), "vditor cdn injection");
 assert(js.includes("vditorIconScript"), "icon sprite loaded with CSP nonce");
@@ -307,14 +320,23 @@ assert(
     showWarningMessage() {},
     showInformationMessage() {},
     registerCustomEditorProvider() { return { dispose() {} }; },
+    registerWebviewViewProvider() { return { dispose() {} }; },
+    onDidChangeActiveTextEditor() { return { dispose() {} }; },
     tabGroups: { activeTabGroup: { tabs: [] } },
     activeTextEditor: undefined,
   },
   commands: { registerCommand() { return { dispose() {} }; } },
   workspace: {
     getConfiguration() { return { get() { return {}; }, update() { return Promise.resolve(); } }; },
+    onDidChangeTextDocument() { return { dispose() {} }; },
     workspaceFolders: [],
+    textDocuments: [],
     fs: {},
+  },
+  Disposable: {
+    from(...items) {
+      return { dispose() { items.forEach((item) => item?.dispose?.()); } };
+    },
   },
   Uri: {
     joinPath() { return { fsPath: "", path: "", scheme: "file", toString() { return ""; } }; },

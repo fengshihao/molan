@@ -1,11 +1,20 @@
 import * as vscode from "vscode";
 import { MOLAN_ISSUES_CHOOSE } from "@molan/host";
 import { MolanEditorProvider } from "./markdownEditorProvider";
+import { MolanSidePreviewProvider } from "./sidePreviewProvider";
 import { startUsage, usageEvent } from "./usage";
 
 export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(MolanEditorProvider.register(context));
+  const sidePreview = MolanSidePreviewProvider.register(context);
+  context.subscriptions.push(sidePreview.disposable);
   startUsage(context);
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("molan.openPreviewInSidePanel", async (uri?: vscode.Uri) => {
+      await sidePreview.provider.show(uri);
+    }),
+  );
 
   context.subscriptions.push(
     vscode.commands.registerCommand("molan.openWith", async (uri?: vscode.Uri) => {
