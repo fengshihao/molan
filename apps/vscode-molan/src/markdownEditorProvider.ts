@@ -1,20 +1,15 @@
 import * as vscode from "vscode";
-import {
-  filesystemPathFromWebviewHref,
-  isMarkdownHref,
-  renderHostHtml,
-  splitLocalLink,
-} from "@molan/host";
-import type { FrameToHostMessage, HostToFrameMessage } from "@molan/protocol";
+import type { HostToFrameMessage } from "@molan/protocol";
 import { savePastedImageBeside } from "./savePastedImage.js";
 import { usageEvent, usageNoteMarkdown } from "./usage.js";
-
-function asFrameMessage(raw: unknown): FrameToHostMessage | null {
-  if (!raw || typeof raw !== "object" || !("type" in raw)) return null;
-  const type = (raw as { type?: unknown }).type;
-  if (typeof type !== "string") return null;
-  return raw as FrameToHostMessage;
-}
+import {
+  asFrameMessage,
+  buildMolanWebviewHtml,
+  fileNameFromUri,
+  getMolanLocalRoots,
+  openRelativeLink,
+  savePrintableHtml,
+} from "./webviewHelpers.js";
 
 export class MolanDocument implements vscode.CustomDocument {
   readonly uri: vscode.Uri;
@@ -122,11 +117,13 @@ export class MolanEditorProvider implements vscode.CustomEditorProvider<MolanDoc
 
     webviewPanel.webview.options = {
       enableScripts: true,
-      localResourceRoots: this.getLocalRoots(document),
+      localResourceRoots: getMolanLocalRoots(this.context.extensionUri, document.uri),
     };
-    webviewPanel.webview.html = this.getHtml(webviewPanel.webview, document);
+    webviewPanel.webview.html = buildMolanWebviewHtml(this.context, webviewPanel.webview, {
+      documentUri: document.uri,
+    });
 
-    const fileName = this.fileName(document.uri);
+    const fileName = fileNameFromUri(document.uri);
     let ready = false;
     usageNoteMarkdown(key, document.content);
 
@@ -178,7 +175,7 @@ export class MolanEditorProvider implements vscode.CustomEditorProvider<MolanDoc
         return;
       }
       if (msg.type === "openRelative") {
-        await this.openRelativeLink(document.uri, msg.value);
+        await openRelativeLink(document.uri, msg.value, MolanEditorProvider.viewType);
         return;
       }
       if (msg.type === "openExternal") {
@@ -195,7 +192,7 @@ export class MolanEditorProvider implements vscode.CustomEditorProvider<MolanDoc
         return;
       }
       if (msg.type === "saveExport") {
-        void savePrintableHtml(webviewPanel, document.uri, msg);
+        void savePrintableHtml(webviewPanel.webview, document.uri, msg);
         return;
       }
       if (msg.type === "savePastedImage") {
@@ -225,7 +222,7 @@ export class MolanEditorProvider implements vscode.CustomEditorProvider<MolanDoc
     });
 
     const watcher = vscode.workspace.createFileSystemWatcher(
-      new vscode.RelativePattern(vscode.Uri.joinPath(document.uri, ".."), this.fileName(document.uri)),
+      new vscode.RelativePattern(vscode.Uri.joinPath(document.uri, ".."), fileName),
     );
     const reloadIfClean = async () => {
       const panel = this.panels.get(key);
@@ -293,7 +290,7 @@ export class MolanEditorProvider implements vscode.CustomEditorProvider<MolanDoc
       const msg: HostToFrameMessage = {
         type: "setContent",
         value: document.content,
-        fileName: this.fileName(document.uri),
+        fileName: fileNameFromUri(document.uri),
         dirty: false,
       };
       void panel.webview.postMessage(msg);
@@ -321,129 +318,6 @@ export class MolanEditorProvider implements vscode.CustomEditorProvider<MolanDoc
   private async writeFile(uri: vscode.Uri, text: string): Promise<void> {
     await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(text));
   }
-
-  private fileName(uri: vscode.Uri): string {
-    const parts = uri.path.split("/");
-    return parts[parts.length - 1] || uri.path;
-  }
-
-  private async openRelativeLink(from: vscode.Uri, href: string): Promise<void> {
-    const { path, location } = splitLocalLink(href);
-    const target = this.resolveLocalTarget(from, path);
-    if (!target) return;
-    try {
-      await vscode.workspace.fs.stat(target);
-    } catch {
-      void vscode.window.showWarningMessage(`找不到「${this.fileName(target)}」`);
-      return;
-    }
-    if (isMarkdownHref(target.path)) {
-      await vscode.commands.executeCommand("vscode.openWith", target, MolanEditorProvider.viewType);
-      return;
-    }
-    const options: vscode.TextDocumentShowOptions = {};
-    if (location) {
-      options.selection = new vscode.Range(
-        location.line - 1,
-        location.column - 1,
-        location.endLine - 1,
-        location.endColumn - 1,
-      );
-    }
-    await vscode.commands.executeCommand("vscode.open", target, options);
-  }
-
-  private resolveLocalTarget(from: vscode.Uri, pathPart: string): vscode.Uri | null {
-    const path = pathPart.trim();
-    if (!path || path === "." || path === "./") return null;
-    if (/^file:/i.test(path)) {
-      try {
-        return vscode.Uri.parse(path);
-      } catch {
-        return null;
-      }
-    }
-    if (/^https?:/i.test(path)) {
-      const fsPath = filesystemPathFromWebviewHref(path);
-      return fsPath ? vscode.Uri.file(fsPath) : null;
-    }
-    if (/^[a-zA-Z]:[\\/]/.test(path) || path.startsWith("/")) {
-      const fsPath = /^\/[a-zA-Z]:[\\/]/.test(path) ? path.slice(1) : path;
-      return vscode.Uri.file(fsPath);
-    }
-    const segments = path
-      .replace(/\\/g, "/")
-      .split("/")
-      .filter((segment) => segment && segment !== ".")
-      .map((segment) => {
-        try {
-          return decodeURIComponent(segment);
-        } catch {
-          return segment;
-        }
-      });
-    if (!segments.length) return null;
-    return vscode.Uri.joinPath(from, "..", ...segments);
-  }
-
-  private getLocalRoots(document: MolanDocument): vscode.Uri[] {
-    const roots = [vscode.Uri.joinPath(this.context.extensionUri, "media")];
-    if (vscode.workspace.workspaceFolders?.length) {
-      roots.push(...vscode.workspace.workspaceFolders.map((folder) => folder.uri));
-    }
-    roots.push(vscode.Uri.joinPath(document.uri, ".."));
-    return roots;
-  }
-
-  private getHtml(webview: vscode.Webview, document: MolanDocument): string {
-    const nonce = getNonce();
-    const media = vscode.Uri.joinPath(this.context.extensionUri, "media");
-    const vditorRoot = vscode.Uri.joinPath(media, "vditor");
-    const molanCss = webview.asWebviewUri(vscode.Uri.joinPath(media, "molan.css"));
-    const vditorCss = webview.asWebviewUri(vscode.Uri.joinPath(vditorRoot, "dist", "index.css"));
-    const vditorMethodJs = webview.asWebviewUri(vscode.Uri.joinPath(vditorRoot, "dist", "method.min.js"));
-    const vditorLuteJs = webview.asWebviewUri(vscode.Uri.joinPath(vditorRoot, "dist", "js", "lute", "lute.min.js"));
-    const vditorIconsJs = webview.asWebviewUri(vscode.Uri.joinPath(vditorRoot, "dist", "js", "icons", "ant.js"));
-    const editorJs = webview.asWebviewUri(vscode.Uri.joinPath(media, "molan-editor.js").with({
-      query: "v=20261111c",
-    }));
-    const bridgeJs = webview.asWebviewUri(vscode.Uri.joinPath(media, "vscode-bridge.js"));
-    const vditorCdn = webview.asWebviewUri(vditorRoot).toString();
-    const linkBase = `${webview.asWebviewUri(vscode.Uri.joinPath(document.uri, "..")).toString()}/`;
-    const csp = [
-      `default-src 'none'`,
-      `img-src ${webview.cspSource} data: blob: https: http:`,
-      `style-src ${webview.cspSource} 'unsafe-inline'`,
-      `font-src ${webview.cspSource} data:`,
-      `script-src ${webview.cspSource} 'nonce-${nonce}' 'unsafe-eval'`,
-      `connect-src ${webview.cspSource}`,
-      `worker-src ${webview.cspSource} blob:`,
-      `child-src blob:`,
-    ].join("; ");
-
-    return renderHostHtml({
-      variant: "vscode",
-      nonce,
-      csp,
-      defaultTheme: "night",
-      statusRight: "VS Code · 写回原文件",
-      feedback: {
-        extensionVersion: String(this.context.extension.packageJSON.version ?? ""),
-        editorVersion: vscode.version,
-      },
-      assets: {
-        molanCss: molanCss.toString(),
-        vditorCss: vditorCss.toString(),
-        vditorMethodJs: vditorMethodJs.toString(),
-        vditorLuteJs: vditorLuteJs.toString(),
-        vditorIconsJs: vditorIconsJs.toString(),
-        editorJs: editorJs.toString(),
-        bridgeJs: bridgeJs.toString(),
-        vditorCdn,
-        linkBase,
-      },
-    });
-  }
 }
 
 /** 每份文档的阅读位置：存 workspaceState，关掉再打开时停在上次看到的地方 */
@@ -462,68 +336,4 @@ class ReadPositionStore {
   set(uri: vscode.Uri, value: string): Thenable<void> {
     return this.state.update(this.key(uri), value);
   }
-}
-
-function safeExportFileName(name: string): string {
-  const base = String(name || "document.html").split(/[/\\]/).pop() || "document.html";
-  const cleaned = base.replace(/[\\/:*?"<>|]+/g, "_").replace(/^\.+/, "").trim() || "document.html";
-  return cleaned.toLowerCase().endsWith(".html") ? cleaned : `${cleaned}.html`;
-}
-
-function defaultExportUri(documentUri: vscode.Uri, filename: string): vscode.Uri {
-  const beside = documentUri.scheme === "file" || documentUri.scheme === "vscode-remote"
-    ? vscode.Uri.joinPath(documentUri, "..")
-    : vscode.workspace.workspaceFolders?.[0]?.uri;
-  if (beside) return vscode.Uri.joinPath(beside, filename);
-  return vscode.Uri.file(filename);
-}
-
-async function savePrintableHtml(
-  webviewPanel: vscode.WebviewPanel,
-  documentUri: vscode.Uri,
-  msg: Extract<FrameToHostMessage, { type: "saveExport" }>,
-): Promise<void> {
-  const reply = (status: "saved" | "cancelled" | "failed", path = "") => {
-    const out: HostToFrameMessage = {
-      type: "savedExport",
-      requestId: msg.requestId,
-      status,
-      path,
-    };
-    void webviewPanel.webview.postMessage(out);
-  };
-  try {
-    const filename = safeExportFileName(msg.filename);
-    const target = await vscode.window.showSaveDialog({
-      defaultUri: defaultExportUri(documentUri, filename),
-      filters: { HTML: ["html"] },
-      saveLabel: "保存网页",
-      title: "保存可打印网页",
-    });
-    if (!target) {
-      reply("cancelled");
-      return;
-    }
-    await vscode.workspace.fs.writeFile(target, new TextEncoder().encode(msg.text));
-    const label = target.fsPath || target.path;
-    reply("saved", label);
-    const reveal = "在文件管理器中显示";
-    const actions = target.scheme === "file" ? [reveal] : [];
-    const choice = await vscode.window.showInformationMessage(`已保存网页：${label}`, ...actions);
-    if (choice === reveal) {
-      await vscode.commands.executeCommand("revealFileInOS", target);
-    }
-  } catch {
-    reply("failed");
-    void vscode.window.showWarningMessage("无法保存网页。");
-  }
-}
-
-function getNonce(): string {
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-  let nonce = "";
-  for (let i = 0; i < 32; i += 1) {
-    nonce += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return nonce;
 }

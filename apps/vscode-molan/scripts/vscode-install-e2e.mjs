@@ -183,14 +183,23 @@ function runIsolatedActivate() {
     showWarningMessage() {},
     showInformationMessage() {},
     registerCustomEditorProvider() { return { dispose() {} }; },
+    registerWebviewViewProvider() { return { dispose() {} }; },
+    onDidChangeActiveTextEditor() { return { dispose() {} }; },
     tabGroups: { activeTabGroup: { tabs: [] } },
     activeTextEditor: undefined,
   },
   commands: { registerCommand() { return { dispose() {} }; } },
   workspace: {
     getConfiguration() { return { get() { return {}; }, update() { return Promise.resolve(); } }; },
+    onDidChangeTextDocument() { return { dispose() {} }; },
     workspaceFolders: [],
+    textDocuments: [],
     fs: {},
+  },
+  Disposable: {
+    from(...items) {
+      return { dispose() { items.forEach((item) => item?.dispose?.()); } };
+    },
   },
   Uri: {
     joinPath() { return { fsPath: "", path: "", scheme: "file", toString() { return ""; } }; },

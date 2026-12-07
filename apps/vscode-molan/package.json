@@ -57,6 +57,24 @@
         "priority": "default"
       }
     ],
+    "viewsContainers": {
+      "secondarySidebar": [
+        {
+          "id": "molan-side-preview",
+          "title": "墨览预览",
+          "icon": "media/sidebar-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "molan-side-preview": [
+        {
+          "id": "molan.sidePreview",
+          "name": "Markdown 预览",
+          "type": "webview"
+        }
+      ]
+    },
     "configuration": {
       "title": "墨览",
       "properties": {
@@ -80,6 +98,12 @@
         "command": "molan.openWith",
         "title": "用墨览打开",
         "category": "墨览"
+      },
+      {
+        "command": "molan.openPreviewInSidePanel",
+        "title": "在侧边栏中打开预览",
+        "category": "墨览",
+        "icon": "$(open-preview)"
       },
       {
         "command": "molan.setAsDefault",
@@ -244,12 +268,29 @@
           "command": "molan.openWith",
           "when": "resourceExtname =~ /\\.(md|markdown|mdown|mdx)$/",
           "group": "navigation@1"
+        },
+        {
+          "command": "molan.openPreviewInSidePanel",
+          "when": "resourceExtname =~ /\\.(md|markdown|mdown|mdx)$/",
+          "group": "navigation@2"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "molan.openPreviewInSidePanel",
+          "when": "editorLangId == markdown || resourceExtname =~ /\\.(md|markdown|mdown|mdx)$/",
+          "group": "navigation@1"
         }
       ],
       "editor/title": [
         {
           "command": "molan.reopenAsText",
           "when": "activeCustomEditorId == 'molan.markdownEditor'",
+          "group": "navigation"
+        },
+        {
+          "command": "molan.openPreviewInSidePanel",
+          "when": "editorLangId == markdown || resourceExtname =~ /\\.(md|markdown|mdown|mdx)$/",
           "group": "navigation"
         }
       ],
