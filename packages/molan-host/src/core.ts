@@ -137,7 +137,7 @@ export function createBridgeCore(options: BridgeCoreOptions) {
       ) => boolean | Promise<boolean>;
       await setPreview(true, { skipRender: true });
     }
-    await api.setValue(incoming, true);
+    await api.setValue(incoming, true, msg.keepScroll ? { keepScroll: true } : undefined);
     baseline = api.getValue();
     applyingRemote = false;
     setChrome({

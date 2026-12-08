@@ -76,6 +76,30 @@ test("createBridgeCore applyHostContent 同步 baseline 与 chrome", async () =>
   assert.ok(posts.some((m) => (m as { type?: string }).type === "previewChange"));
 });
 
+test("createBridgeCore 把 keepScroll 交给编辑器", async () => {
+  let keepScroll: boolean | undefined;
+  const bridge = createBridgeCore({
+    chrome: {},
+    post: () => {},
+    toast: () => {},
+    countWords: (t) => t.length,
+    ensureEditor: async () => ({
+      ...mockEditor("正文"),
+      setValue: async (_next: string, _clear?: boolean, opts?: { keepScroll?: boolean }) => {
+        keepScroll = opts?.keepScroll;
+      },
+    }),
+  });
+
+  await bridge.applyHostContent({
+    type: "setContent",
+    value: "正文改了一点",
+    fileName: "demo.md",
+    keepScroll: true,
+  });
+  assert.equal(keepScroll, true);
+});
+
 test("createBridgeCore handleSaved 清 dirty", async () => {
   const readerEyebrow = mockEl("readerEyebrow");
   const bridge = createBridgeCore({

@@ -119,6 +119,7 @@ export async function openRelativeLink(
   from: vscode.Uri,
   href: string,
   markdownViewType?: string,
+  openOptions?: { viewColumn?: vscode.ViewColumn },
 ): Promise<void> {
   const { path, location } = splitLocalLink(href);
   const target = resolveLocalTarget(from, path);
@@ -134,6 +135,9 @@ export async function openRelativeLink(
     return;
   }
   const options: vscode.TextDocumentShowOptions = {};
+  if (typeof openOptions?.viewColumn === "number") {
+    options.viewColumn = openOptions.viewColumn;
+  }
   if (location) {
     options.selection = new vscode.Range(
       location.line - 1,

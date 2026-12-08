@@ -18,6 +18,7 @@ Abre para leer. Pulsa para editar. Guarda en el archivo original.
 - **流程图**：Mermaid，可放大拖动、滚轮缩放，也可复制源码或图片
 - **导出**：PDF 或图片
 - **查找**：`Cmd/Ctrl+F`
+- **侧边栏预览**：左边改源码或看代码，右边纸面留在原地。点文档里的代码链接时，左边跳到那一行，右边不换
 
 使用统计默认跟随编辑器的「使用情况」遥测。只发送功能名（例如打开、编辑、表格），不发送路径和正文。可在设置里关闭 `molan.usageTelemetry`。
 
@@ -31,6 +32,7 @@ Typora-style WYSIWYG. A `.md` file opens in preview; click **Edit** to change it
 - **Diagrams**: Mermaid, zoom and pan, copy source or image
 - **Export**: PDF or image
 - **Find**: `Cmd/Ctrl+F`
+- **Side preview**: source or code stays on the left, the paper preview stays on the right. A code link jumps the left editor to that line and leaves the preview where it was
 
 Usage stats follow the editor's usage telemetry. Events are feature names only (open, edit, table), never paths or document text. Turn off `molan.usageTelemetry` to stop them.
 
@@ -44,6 +46,7 @@ WYSIWYG al estilo Typora. Un `.md` se abre en vista previa; pulsa **Editar** par
 - **Diagramas**: Mermaid, ampliar y arrastrar, copiar código o imagen
 - **Exportar**: PDF o imagen
 - **Buscar**: `Cmd/Ctrl+F`
+- **Vista lateral**: el código queda a la izquierda y la vista de papel a la derecha. Un enlace a código salta a esa línea a la izquierda y la vista no se mueve
 
 Las estadísticas siguen la telemetría de uso del editor. Solo se envía el nombre de la función, nunca rutas ni el texto. Desactiva `molan.usageTelemetry` para detenerlas.
 

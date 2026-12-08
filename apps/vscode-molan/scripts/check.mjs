@@ -71,6 +71,8 @@ assert(!/\brequire\(["']zod["']\)/.test(js), "zod must be bundled into out/exten
 assert(js.includes("molan.markdownEditor"), "compiled viewType");
 assert(js.includes("molan.sidePreview"), "compiled side preview viewType");
 assert(js.includes("molan.openPreviewInSidePanel"), "side preview command registered");
+assert(js.includes("keepScroll"), "side preview keeps its scroll when the same document updates");
+assert(js.includes("previewHold"), "side preview stays on the current document when a code link opens");
 assert(js.includes("molan-host-vscode"), "webview host class");
 assert(js.includes("__MOLAN_VDITOR_CDN__"), "vditor cdn injection");
 assert(js.includes("vditorIconScript"), "icon sprite loaded with CSP nonce");
@@ -245,6 +247,7 @@ assert(editorSource.includes("create("), "has create()");
 assert(editorSource.includes("setPreview"), "preview mode API");
 assert(editorSource.includes("captureReadingSpot"), "preview/edit keeps the reading position");
 assert(editorSource.includes("defaultPreview !== false"), "opens in preview by default");
+assert(editorSource.includes("keepScroll"), "preview can refresh without jumping to the top");
 assert(editorSource.includes("hide: false"), "toolbar stays visible");
 assert(editorSource.includes("Vditor.preview"), "preview uses lightweight Vditor.preview");
 assert(editorSource.includes("ensureFullVditor"), "loads index.min.js only when editing");

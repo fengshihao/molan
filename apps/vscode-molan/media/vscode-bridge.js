@@ -11188,7 +11188,9 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     value: external_exports.string(),
     fileName: external_exports.string(),
     readOnly: external_exports.boolean().optional(),
-    dirty: external_exports.boolean().optional()
+    dirty: external_exports.boolean().optional(),
+    /** 同一篇文档刷新时保住预览滚动位置，避免侧边栏被拉回顶部 */
+    keepScroll: external_exports.boolean().optional()
   };
   var HostToFrameMessageSchema = external_exports.discriminatedUnion("type", [
     /** init 附带上次阅读位置（块序号 + 偏移），webview 渲染完成后滚回原处 */
@@ -11462,7 +11464,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         const setPreview = api.setPreview;
         await setPreview(true, { skipRender: true });
       }
-      await api.setValue(incoming, true);
+      await api.setValue(incoming, true, msg.keepScroll ? { keepScroll: true } : void 0);
       baseline = api.getValue();
       applyingRemote = false;
       setChrome({

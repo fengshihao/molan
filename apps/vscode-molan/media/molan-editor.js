@@ -10293,10 +10293,13 @@
     let unbindClipboardPaste = () => {};
 
     const api = {
-      async setValue(text, clearStack = true) {
+      async setValue(text, clearStack = true, opts) {
         markdown = text ?? "";
         if (clearStack) clearDocHistory();
         if (previewing) {
+          if (opts?.keepScroll && previewBody) {
+            renderLitePreview._scrollTop = previewBody.scrollTop;
+          }
           renderLitePreview(markdown);
           if (sourceOpen) fillSourceText();
           return;

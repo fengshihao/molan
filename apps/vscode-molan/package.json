@@ -290,7 +290,7 @@
         },
         {
           "command": "molan.openPreviewInSidePanel",
-          "when": "editorLangId == markdown || resourceExtname =~ /\\.(md|markdown|mdown|mdx)$/",
+          "when": "editorLangId == markdown || activeCustomEditorId == 'molan.markdownEditor' || resourceExtname =~ /\\.(md|markdown|mdown|mdx)$/",
           "group": "navigation"
         }
       ],

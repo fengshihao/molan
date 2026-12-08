@@ -32,6 +32,15 @@ test("HostToFrameMessageSchema init/setContent 正例", () => {
   });
   assert.equal(setContent.dirty, true);
   assert.equal(setContent.readOnly, undefined);
+  assert.equal(setContent.keepScroll, undefined);
+
+  const kept = HostToFrameMessageSchema.parse({
+    type: "setContent",
+    value: "next",
+    fileName: "demo.md",
+    keepScroll: true,
+  });
+  assert.equal(kept.keepScroll, true);
 
   const initWithPosition = HostToFrameMessageSchema.parse({
     type: "init",

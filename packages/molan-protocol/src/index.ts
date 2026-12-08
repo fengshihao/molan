@@ -38,7 +38,11 @@ export type EditorOptions = {
 /** 编辑器实例 API（浏览器侧运行时契约） */
 export type EditorApi = {
   getValue(): string;
-  setValue(value: string, clearStack?: boolean): void | Promise<void>;
+  setValue(
+    value: string,
+    clearStack?: boolean,
+    opts?: { keepScroll?: boolean },
+  ): void | Promise<void>;
   setPreview(preview: boolean): boolean | Promise<boolean>;
   isPreview(): boolean;
   focus(): void;
@@ -54,6 +58,8 @@ const contentPayload = {
   fileName: z.string(),
   readOnly: z.boolean().optional(),
   dirty: z.boolean().optional(),
+  /** 同一篇文档刷新时保住预览滚动位置，避免侧边栏被拉回顶部 */
+  keepScroll: z.boolean().optional(),
 };
 
 /** 宿主 → 编辑器 iframe/webview */

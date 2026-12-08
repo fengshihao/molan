@@ -42,8 +42,12 @@ export class MolanSidePreviewProvider implements vscode.WebviewViewProvider {
   private view?: vscode.WebviewView;
   private ready = false;
   private currentUri?: vscode.Uri;
+  /** 已经渲染进预览的文档。用来区分「同一篇在改」和「换成另一篇」。 */
+  private renderedUri = "";
   private currentDirKey = "";
   private updateTimer?: ReturnType<typeof setTimeout>;
+  /** 预览里点开链接之后的短暂窗口：不要跟着活动编辑器把右边换成别的文档。 */
+  private previewHold = 0;
   private syncSeq = 0;
 
   static register(context: vscode.ExtensionContext): {
@@ -56,11 +60,13 @@ export class MolanSidePreviewProvider implements vscode.WebviewViewProvider {
         webviewOptions: { retainContextWhenHidden: true },
       }),
       vscode.window.onDidChangeActiveTextEditor((editor) => {
+        if (!provider.followsActiveEditor()) return;
         if (!editor || !isMarkdownDocument(editor.document)) return;
-        provider.currentUri = editor.document.uri;
         if (provider.view?.visible) {
           void provider.sync(editor.document.uri);
+          return;
         }
+        provider.currentUri = editor.document.uri;
       }),
       vscode.workspace.onDidChangeTextDocument((event) => {
         if (!provider.view?.visible || !isMarkdownDocument(event.document)) return;
@@ -113,7 +119,14 @@ export class MolanSidePreviewProvider implements vscode.WebviewViewProvider {
         return;
       }
       if (msg.type === "openRelative" && this.currentUri) {
-        await openRelativeLink(this.currentUri, msg.value);
+        // 点文档里的代码链接只让左侧编辑器跳转，右边这篇预览留在原地。
+        this.holdPreview();
+        try {
+          const column = vscode.window.activeTextEditor?.viewColumn ?? vscode.ViewColumn.Active;
+          await openRelativeLink(this.currentUri, msg.value, undefined, { viewColumn: column });
+        } finally {
+          this.releasePreviewHold();
+        }
         return;
       }
       if (msg.type === "openExternal") {
@@ -158,6 +171,7 @@ export class MolanSidePreviewProvider implements vscode.WebviewViewProvider {
 
   private mountHtml(webview: vscode.Webview, uri?: vscode.Uri): void {
     this.currentDirKey = dirKey(uri);
+    this.renderedUri = uri?.toString() ?? "";
     this.ready = false;
     webview.options = {
       enableScripts: true,
@@ -170,19 +184,36 @@ export class MolanSidePreviewProvider implements vscode.WebviewViewProvider {
     });
   }
 
+  private followsActiveEditor(): boolean {
+    return this.previewHold === 0;
+  }
+
+  private holdPreview(): void {
+    this.previewHold += 1;
+  }
+
+  private releasePreviewHold(): void {
+    setTimeout(() => {
+      this.previewHold = Math.max(0, this.previewHold - 1);
+    }, 600);
+  }
+
   private async sync(uri?: vscode.Uri): Promise<void> {
-    if (uri) this.currentUri = uri;
+    const next = uri ?? this.currentUri;
+    const sameFile = Boolean(next && this.renderedUri && next.toString() === this.renderedUri);
+    if (next) this.currentUri = next;
     if (!this.view) return;
-    if (dirKey(this.currentUri) !== this.currentDirKey) {
+    // 换成另一篇就重建页面，滚动从顶上开始。同一篇实时刷新才保住当前位置。
+    if (!sameFile || dirKey(this.currentUri) !== this.currentDirKey) {
       this.mountHtml(this.view.webview, this.currentUri);
       return;
     }
     if (this.ready) {
-      await this.pushContent("setContent");
+      await this.pushContent("setContent", true);
     }
   }
 
-  private async pushContent(kind: "init" | "setContent"): Promise<void> {
+  private async pushContent(kind: "init" | "setContent", keepScroll = false): Promise<void> {
     const seq = ++this.syncSeq;
     const { value, fileName } = await this.readCurrentMarkdown();
     if (seq !== this.syncSeq || !this.view || !this.ready) return;
@@ -191,8 +222,10 @@ export class MolanSidePreviewProvider implements vscode.WebviewViewProvider {
       value,
       fileName,
       dirty: false,
+      keepScroll: kind === "setContent" && keepScroll,
     };
     void this.view.webview.postMessage(msg);
+    if (this.currentUri) this.renderedUri = this.currentUri.toString();
   }
 
   private async readCurrentMarkdown(): Promise<{ value: string; fileName: string }> {
