@@ -11,6 +11,7 @@ export const EDITOR_MODULES = [
   "lightbox.js",
   "svg-export.js",
   "mermaid-preview.js",
+  "table-edit.js",
   "table.js",
   "source.js",
   "outline.js",

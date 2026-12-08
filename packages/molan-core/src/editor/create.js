@@ -474,11 +474,8 @@
           if (text) return text.value;
         }
         if (previewing || !vditor) return markdown;
-        clearMolanTableLayout(vditorRoot);
         sweepOrphanIrNodes(irRootOf(vditor));
-        const value = vditor.getValue();
-        scheduleFitTables(vditorRoot);
-        return value;
+        return vditor.getValue();
       },
       cutSelection() {
         return performHostCut(vditor, previewing, false) === "cut";

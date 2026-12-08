@@ -445,6 +445,103 @@ async function main() {
         `滚轮应能向上滚回（${Math.round(wheeled.afterTable)} → ${Math.round(wheeled.afterUp)}）`,
       );
     }
+
+    // #27 回归：编辑单元格时冻结列宽，文字增减不再让整张表跟着重排
+    {
+      const wideMd = [
+        "编辑表格时列宽保持稳定。",
+        "",
+        "| 编号 | 名称 | 说明文档 | 备注信息 | 负责人 | 状态 | 更新时间 | 链接地址 |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| P-001 | 墨览 Markdown 阅读器 | 打开即阅读，要点再编辑，支持表格、公式、图表和导出。 | 首屏优先 | fengshihao | 进行中 | 2026-12-08 | https://github.com/fengshihao/molan |",
+        "| P-002 | 表格自适应列宽 | 根据每一列最长的英文单词、代码片段和中文字数分配宽度。 | 宽表使用固定布局 | contributor | 待验证 | 2026-12-08 | https://github.com/fengshihao/molan |",
+      ].join("\n");
+      const layout = () => page.evaluate(() => {
+        const table = document.querySelector(".vditor-ir table");
+        return {
+          editing: table.classList.contains("molan-table--editing"),
+          wide: table.classList.contains("molan-table--wide"),
+          width: table.getBoundingClientRect().width,
+          columns: Array.from(table.rows[0]?.cells || []).map((cell) => Math.round(cell.getBoundingClientRect().width)),
+        };
+      });
+
+      await page.evaluate((md) => window.__molan.setValue(md, true), wideMd);
+      await sleep(500);
+      const wideBefore = await layout();
+      assert(wideBefore.wide, "宽表已启用自适应列宽");
+
+      await page.click(".vditor-ir table td");
+      await sleep(80);
+      const frozen = await layout();
+      assert(frozen.editing, "进入单元格后冻结表格列宽");
+      assert(
+        Math.abs(frozen.width - wideBefore.width) < 2,
+        `冻结时表格宽度不变（${Math.round(wideBefore.width)} → ${Math.round(frozen.width)}）`,
+      );
+
+      await page.keyboard.type("连续输入内容");
+      const typed = await layout();
+      assert(typed.editing, "输入后立即恢复冻结布局，不出现无样式中间态");
+      assert(
+        Math.abs(typed.width - frozen.width) < 2,
+        `输入过程中表格宽度不变（${Math.round(frozen.width)} → ${Math.round(typed.width)}）`,
+      );
+      assert(
+        typed.columns.every((width, index) => Math.abs(width - frozen.columns[index]) < 2),
+        `输入过程中列宽不变（${frozen.columns.join("/")} → ${typed.columns.join("/")}）`,
+      );
+
+      await page.keyboard.press("Backspace");
+      const deleted = await layout();
+      assert(deleted.editing, "删除字符后仍保持冻结布局");
+      assert(
+        Math.abs(deleted.width - frozen.width) < 2
+          && deleted.columns.every((width, index) => Math.abs(width - frozen.columns[index]) < 2),
+        "删除字符时表格宽度与列宽不变",
+      );
+
+      const valueWhileEditing = await page.evaluate(() => window.__molan.getValue());
+      assert(valueWhileEditing.includes("连续输入内"), "编辑中 getValue 仍能读到新内容");
+      const afterValue = await layout();
+      assert(
+        afterValue.editing && Math.abs(afterValue.width - frozen.width) < 2,
+        "getValue 不再清掉表格布局",
+      );
+
+      await page.click(".vditor-ir p");
+      await sleep(350);
+      const released = await layout();
+      assert(!released.editing, "离开单元格后解除列宽冻结");
+
+      const narrowMd = [
+        "表格编辑稳定性。",
+        "",
+        "| A | B |",
+        "| --- | --- |",
+        "| 1 | 2 |",
+      ].join("\n");
+      await page.evaluate((md) => window.__molan.setValue(md, true), narrowMd);
+      await sleep(500);
+      await page.click(".vditor-ir table td");
+      await sleep(80);
+      const narrowFrozen = await layout();
+      await page.keyboard.type("这一格输入比较长的内容让表格需要重新计算列宽");
+      const narrowTyped = await layout();
+      assert(narrowTyped.editing, "窄表编辑时同样冻结列宽");
+      assert(
+        Math.abs(narrowTyped.width - narrowFrozen.width) < 2,
+        `窄表输入过程中宽度不变（${Math.round(narrowFrozen.width)} → ${Math.round(narrowTyped.width)}）`,
+      );
+      await page.click(".vditor-ir p");
+      await sleep(350);
+      const narrowReleased = await layout();
+      assert(!narrowReleased.editing, "窄表离开单元格后解除冻结");
+      assert(
+        narrowReleased.width > narrowFrozen.width + 20,
+        `离开后重新按内容自适应列宽（${Math.round(narrowFrozen.width)} → ${Math.round(narrowReleased.width)}）`,
+      );
+    }
   } catch (err) {
     await shot("error").catch(() => {});
     failures.push(err.stack || String(err));

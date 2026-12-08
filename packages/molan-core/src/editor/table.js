@@ -10,7 +10,7 @@
     const probe = document.createElement("div");
     probe.className = source?.className || "vditor-reset";
     const clone = table.cloneNode(true);
-    clone.classList.remove("molan-table--wide");
+    clone.classList.remove("molan-table--wide", "molan-table--editing");
     clone.setAttribute("aria-hidden", "true");
     Object.assign(probe.style, {
       position: "fixed",
@@ -69,18 +69,14 @@
     return idealExtra.map((extra, index) => minimums[index] + remaining * extra / extraTotal);
   }
 
-  function clearMolanTableLayout(root) {
-    root?.querySelectorAll(".molan-table--wide").forEach((table) => {
-      table.classList.remove("molan-table--wide");
-      for (let index = 1; index <= 12; index += 1) {
-        table.style.removeProperty(`--molan-col-${index}`);
-      }
-    });
-  }
-
   function fitMolanTables(root) {
     if (!root) return;
+    if (tableEditState.has(root) && !root.querySelector(".vditor-ir table.molan-table--editing")) {
+      tableEditState.delete(root);
+    }
     root.querySelectorAll(".vditor-reset table").forEach((table) => {
+      // 正在编辑的表格列宽已冻结，不要在输入过程中按内容重排。
+      if (table.classList.contains("molan-table--editing")) return;
       const host = table.closest(".vditor-reset") || table.parentElement;
       const cap = contentBoxWidth(host);
       if (cap <= 0) return;
@@ -103,6 +99,7 @@
   function watchTables(root) {
     if (!root) return;
     scheduleFitTables(root);
+    bindTableEditStability(root);
     if (watchTables._obs) return;
     watchTables._obs = new ResizeObserver(() => scheduleFitTables(root));
     watchTables._obs.observe(root);
@@ -478,6 +475,7 @@
         lastCell = null;
         hideTableToolbar(bar);
       }
+      resetTableEditLayout(root);
       notifyTableEdit(vditor, root);
       scheduleSync();
     });
@@ -504,7 +502,10 @@
         lastCell = stepped.cell;
         focusTableCell(stepped.cell);
       }
-      if (stepped.added) notifyTableEdit(vditor, root);
+      if (stepped.added) {
+        resetTableEditLayout(root);
+        notifyTableEdit(vditor, root);
+      }
       scheduleSync();
     }, true);
   }
