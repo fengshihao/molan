@@ -1,5 +1,9 @@
 import * as vscode from "vscode";
 import type { HostToFrameMessage } from "@molan/protocol";
+import {
+  recordRecentViewColumn,
+  resolveLinkTargetViewColumn,
+} from "./link-target-column.mjs";
 import { savePastedImageBeside } from "./savePastedImage.js";
 import { usageEvent, usageNoteMarkdown } from "./usage.js";
 import {
@@ -51,6 +55,7 @@ export class MolanEditorProvider implements vscode.CustomEditorProvider<MolanDoc
 
   private readonly panels = new Map<string, vscode.WebviewPanel>();
   private readonly readPositionStore: ReadPositionStore;
+  private recentViewColumns: number[] = [];
 
   static register(context: vscode.ExtensionContext): vscode.Disposable {
     const provider = new MolanEditorProvider(context);
@@ -93,6 +98,26 @@ export class MolanEditorProvider implements vscode.CustomEditorProvider<MolanDoc
 
   constructor(private readonly context: vscode.ExtensionContext) {
     this.readPositionStore = new ReadPositionStore(context.workspaceState);
+    this.noteViewColumn(vscode.window.tabGroups?.activeTabGroup?.viewColumn);
+    this.noteViewColumn(vscode.window.activeTextEditor?.viewColumn);
+    if (typeof vscode.window.tabGroups?.onDidChangeTabGroups === "function") {
+      context.subscriptions.push(
+        vscode.window.tabGroups.onDidChangeTabGroups(() => {
+          this.noteViewColumn(vscode.window.tabGroups?.activeTabGroup?.viewColumn);
+        }),
+      );
+    }
+    if (typeof vscode.window.onDidChangeActiveTextEditor === "function") {
+      context.subscriptions.push(
+        vscode.window.onDidChangeActiveTextEditor((editor) => {
+          this.noteViewColumn(editor?.viewColumn);
+        }),
+      );
+    }
+  }
+
+  private noteViewColumn(viewColumn: vscode.ViewColumn | undefined): void {
+    this.recentViewColumns = recordRecentViewColumn(this.recentViewColumns, viewColumn);
   }
 
   async openCustomDocument(
@@ -175,7 +200,10 @@ export class MolanEditorProvider implements vscode.CustomEditorProvider<MolanDoc
         return;
       }
       if (msg.type === "openRelative") {
-        await openRelativeLink(document.uri, msg.value, MolanEditorProvider.viewType);
+        await openRelativeLink(document.uri, msg.value, MolanEditorProvider.viewType, {
+          resolveViewColumn: (target) =>
+            this.resolveLinkTargetColumn(document.uri, target, webviewPanel),
+        });
         return;
       }
       if (msg.type === "openExternal") {
@@ -317,6 +345,50 @@ export class MolanEditorProvider implements vscode.CustomEditorProvider<MolanDoc
 
   private async writeFile(uri: vscode.Uri, text: string): Promise<void> {
     await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(text));
+  }
+  private resolveLinkTargetColumn(
+    from: vscode.Uri,
+    target: vscode.Uri,
+    webviewPanel: vscode.WebviewPanel,
+  ): vscode.ViewColumn | undefined {
+    const sourceColumn = this.findPanelViewColumn(webviewPanel, from);
+    const tabGroups = vscode.window.tabGroups.all.map((group) => ({
+      viewColumn: group.viewColumn,
+      tabUris: group.tabs
+        .map((tab) => {
+          const input = tab.input as { uri?: vscode.Uri } | undefined;
+          return input?.uri?.toString() ?? "";
+        })
+        .filter(Boolean),
+    }));
+    const column = resolveLinkTargetViewColumn({
+      sourceColumn,
+      sourceUri: from.toString(),
+      targetUri: target.toString(),
+      tabGroups,
+      recentViewColumns: this.recentViewColumns,
+    });
+    return column as vscode.ViewColumn | undefined;
+  }
+
+  private findPanelViewColumn(
+    webviewPanel: vscode.WebviewPanel,
+    sourceUri: vscode.Uri,
+  ): number | undefined {
+    if (typeof webviewPanel.viewColumn === "number" && webviewPanel.viewColumn > 0) {
+      return webviewPanel.viewColumn;
+    }
+    const key = sourceUri.toString();
+    for (const group of vscode.window.tabGroups.all) {
+      const matched = group.tabs.some((tab) => {
+        const input = tab.input as { uri?: vscode.Uri; viewType?: string } | undefined;
+        return input?.uri?.toString() === key && input?.viewType === MolanEditorProvider.viewType;
+      });
+      if (matched && group.viewColumn > 0) {
+        return group.viewColumn;
+      }
+    }
+    return undefined;
   }
 }
 

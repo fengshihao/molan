@@ -119,7 +119,10 @@ export async function openRelativeLink(
   from: vscode.Uri,
   href: string,
   markdownViewType?: string,
-  openOptions?: { viewColumn?: vscode.ViewColumn },
+  openOptions?: {
+    viewColumn?: vscode.ViewColumn;
+    resolveViewColumn?: (target: vscode.Uri) => vscode.ViewColumn | undefined;
+  },
 ): Promise<void> {
   const { path, location } = splitLocalLink(href);
   const target = resolveLocalTarget(from, path);
@@ -130,13 +133,19 @@ export async function openRelativeLink(
     void vscode.window.showWarningMessage(`找不到「${fileNameFromUri(target)}」`);
     return;
   }
+  const viewColumn = openOptions?.resolveViewColumn?.(target) ?? openOptions?.viewColumn;
   if (markdownViewType && isMarkdownHref(target.path)) {
-    await vscode.commands.executeCommand("vscode.openWith", target, markdownViewType);
+    if (target.toString() === from.toString()) return;
+    if (typeof viewColumn === "number") {
+      await vscode.commands.executeCommand("vscode.openWith", target, markdownViewType, viewColumn);
+    } else {
+      await vscode.commands.executeCommand("vscode.openWith", target, markdownViewType);
+    }
     return;
   }
   const options: vscode.TextDocumentShowOptions = {};
-  if (typeof openOptions?.viewColumn === "number") {
-    options.viewColumn = openOptions.viewColumn;
+  if (typeof viewColumn === "number") {
+    options.viewColumn = viewColumn;
   }
   if (location) {
     options.selection = new vscode.Range(
