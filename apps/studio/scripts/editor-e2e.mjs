@@ -347,6 +347,7 @@ async function main() {
       const seenNow = () => (window.getSelection().getRangeAt(0).toString() || "").replace(/\u200b/g, "");
       const word = rangeForNeedle(root, "加粗");
       selectRange(word);
+      await wait(120);
       const boldSeen = seenNow();
       const boldWord = copyNow();
       await wait(120);
