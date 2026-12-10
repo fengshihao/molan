@@ -163,18 +163,23 @@ test("预览双击选中段落，Alt+双击进入编辑", () => {
   assert.match(src, /molan-gesture-hint === "off"|GESTURE_HINT_KEY/);
 });
 
-test("预览复制：片段是可见文本，整段和表格保留 Markdown", () => {
+test("预览复制：选中的文字原样复制，全选、表格和公式保留 Markdown", () => {
   const src = editorSrc();
   assert.match(src, /function bindPreviewCopy/);
   assert.match(src, /function markdownFromPreviewSelection/);
-  assert.match(src, /function expandMarkdownSpan/);
+  assert.match(src, /function visibleSelectionText/);
+  assert.match(src, /选中的是啥就是啥/);
   assert.match(src, /function markdownFromPreviewHtml/);
   assert.match(src, /function markdownFromPreviewTable/);
-  assert.match(src, /function markdownFromPreviewCode/);
+  assert.match(src, /function htmlFromPreviewTable/);
+  assert.match(src, /setData\("text\/html", rich\)/);
+  assert.match(src, /writeText 只会留下纯文本/);
+  assert.doesNotMatch(src, /function markdownFromPreviewCode/);
+  assert.doesNotMatch(src, /function fencedMarkdownForCodeSelection/);
+  assert.doesNotMatch(src, /function expandMarkdownSpan/);
   assert.match(src, /function markdownFromPreviewMath/);
   assert.match(src, /function findMathSpansInSource/);
   assert.match(src, /function pickMathRawFromSource/);
-  assert.match(src, /function fencedMarkdownForCodeSelection/);
   assert.match(src, /lute\.HTML2Md/);
   assert.match(src, /copySelection\(\)/);
   assert.match(src, /copy\(\) \{\s*return lastEditorApi\?\.copySelection/);
@@ -193,43 +198,6 @@ test("预览复制：片段是可见文本，整段和表格保留 Markdown", ()
     }
     throw new Error(name);
   };
-  const api = new Function(
-    `${take("expandMarkdownSpan")}\nreturn { expandMarkdownSpan };`,
-  )() as { expandMarkdownSpan: (s: string, a: number, b: number) => { start: number; end: number } | null };
-  const bold = "say **hello** now";
-  const boldHit = api.expandMarkdownSpan(bold, bold.indexOf("hello"), bold.indexOf("hello") + 5);
-  assert.equal(bold.slice(boldHit!.start, boldHit!.end), "**hello**");
-  const link = "see [docs](https://a.test) please";
-  const linkHit = api.expandMarkdownSpan(link, link.indexOf("docs"), link.indexOf("docs") + 4);
-  assert.equal(link.slice(linkHit!.start, linkHit!.end), "[docs](https://a.test)");
-  const list = "- item one\n- item two";
-  const listHit = api.expandMarkdownSpan(list, list.indexOf("item one"), list.indexOf("item one") + 8);
-  assert.equal(list.slice(listHit!.start, listHit!.end), "- item one");
-
-  const fenceApi = new Function(
-    `${["normalizeCodeText", "codeTextKey", "parseFenceBlock", "canonicalCodeLang", "fenceMarkdown", "findSourceFence", "fencedMarkdownForCodeSelection", "isFenceLine", "fenceClose", "splitMdBlocks"].map((name) => take(name)).join("\n")}\nreturn { fencedMarkdownForCodeSelection };`,
-  )() as {
-    fencedMarkdownForCodeSelection: (source: string, selected: string, codeText: string, lang: string) => string;
-  };
-  const fenced = "intro\n\n```js\nconst molan = 1;\nconsole.log(molan);\n```\n\n尾声";
-  const whole = "const molan = 1;\nconsole.log(molan);";
-  assert.equal(
-    fenceApi.fencedMarkdownForCodeSelection(fenced, `${whole}\n`, whole, "javascript"),
-    "```js\nconst molan = 1;\nconsole.log(molan);\n```",
-  );
-  assert.equal(
-    fenceApi.fencedMarkdownForCodeSelection(fenced, "console.log", whole, "javascript"),
-    "```js\nconsole.log\n```",
-  );
-  assert.equal(
-    fenceApi.fencedMarkdownForCodeSelection("```\nplain\n```", "plain", "plain", "plaintext"),
-    "```\nplain\n```",
-  );
-  assert.equal(
-    fenceApi.fencedMarkdownForCodeSelection("nope", "a```b", "a```b", ""),
-    "````\na```b\n````",
-  );
-
   const mathApi = new Function(
     `${["normalizeTex", "findMathSpansInSource", "pickMathRawFromSource"].map((name) => take(name)).join("\n")}\nreturn { pickMathRawFromSource, findMathSpansInSource };`,
   )() as {

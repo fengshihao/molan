@@ -596,7 +596,7 @@
       undo() { runHistory("undo"); },
       redo() { runHistory("redo"); },
     },
-    /** 预览态复制：把选区写成 Markdown */
+    /** 预览态复制：文字按选区原样；全选、表格、公式写成 Markdown */
     copy() {
       return lastEditorApi?.copySelection?.() === true;
     },

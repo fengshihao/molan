@@ -230,50 +230,56 @@ async function main() {
         return range;
       };
       const root = document.getElementById("molanPreviewBody");
+      const seenNow = () => (window.getSelection().getRangeAt(0).toString() || "").replace(/\u200b/g, "");
       const code = root.querySelector("pre code");
       const whole = document.createRange();
       whole.selectNodeContents(code);
       selectRange(whole);
+      const fullSeen = seenNow();
       const full = copyNow();
       await wait(120);
       selectRange(rangeForNeedle(code, "console.log"));
+      const partialSeen = seenNow();
       const partial = copyNow();
       await wait(120);
       const inlineCode = [...root.querySelectorAll("code")].find((el) => !el.closest("pre") && (el.textContent || "").includes("molan"));
       const inlineRange = document.createRange();
       inlineRange.selectNodeContents(inlineCode);
       selectRange(inlineRange);
+      const inlineSeen = seenNow();
       const inline = copyNow();
       await wait(120);
       const para = inlineCode?.closest("p, li, blockquote, h1, h2, h3, h4, h5, h6") || inlineCode?.parentElement;
       const paraRange = document.createRange();
       paraRange.selectNodeContents(para);
       selectRange(paraRange);
+      const paragraphSeen = seenNow();
       const paragraph = copyNow();
       await wait(120);
       selectRange(rangeForNeedle(root, "段落后面"));
+      const proseSeen = seenNow();
       const prose = copyNow();
-      return { full, partial, inline, paragraph, prose, lang: code.className };
+      return { full, fullSeen, partial, partialSeen, inline, inlineSeen, paragraph, paragraphSeen, prose, proseSeen, lang: code.className };
     });
     assert(
-      codeCopy.full === "```js\nconst molan = 1;\nconsole.log(molan);\n```",
-      `拖选整段代码应带 js 围栏，实际「${codeCopy.full}」 class=${codeCopy.lang}`,
+      codeCopy.full === codeCopy.fullSeen && !codeCopy.full.includes("```"),
+      `拖选整段代码应是选中的代码本身，实际「${codeCopy.full}」选区「${codeCopy.fullSeen}」 class=${codeCopy.lang}`,
     );
     assert(
-      codeCopy.partial === "",
-      `拖选代码片段应保持可见文本、不包代码围栏，实际「${codeCopy.partial}」`,
+      codeCopy.partial === codeCopy.partialSeen && codeCopy.partial.includes("console.log") && !codeCopy.partial.includes("`"),
+      `拖选代码片段应是选中的文字，实际「${codeCopy.partial}」选区「${codeCopy.partialSeen}」`,
     );
     assert(
-      codeCopy.inline === "",
-      `单独复制行内代码应保持可见文本，实际「${codeCopy.inline}」`,
+      codeCopy.inline === codeCopy.inlineSeen && codeCopy.inline.includes("molan") && !codeCopy.inline.includes("`"),
+      `单独复制行内代码应是选中的文字，实际「${codeCopy.inline}」选区「${codeCopy.inlineSeen}」`,
     );
     assert(
-      codeCopy.paragraph.includes("`molan`"),
-      `整段复制应保留行内代码标记，实际「${codeCopy.paragraph}」`,
+      codeCopy.paragraph === codeCopy.paragraphSeen && codeCopy.paragraph.includes("molan") && !codeCopy.paragraph.includes("`"),
+      `整段复制应是选中的文字，不带反引号，实际「${codeCopy.paragraph}」选区「${codeCopy.paragraphSeen}」`,
     );
     assert(
-      codeCopy.prose === "" || codeCopy.prose === "段落后面。",
-      `普通段落复制不包代码围栏，实际「${codeCopy.prose}」`,
+      codeCopy.prose === codeCopy.proseSeen && codeCopy.prose.includes("段落后面") && !codeCopy.prose.includes("`"),
+      `普通段落复制应是选中的文字，实际「${codeCopy.prose}」选区「${codeCopy.proseSeen}」`,
     );
 
     await page.evaluate(async () => {
@@ -338,34 +344,41 @@ async function main() {
         return range;
       };
       const root = document.getElementById("molanPreviewBody");
+      const seenNow = () => (window.getSelection().getRangeAt(0).toString() || "").replace(/\u200b/g, "");
       const word = rangeForNeedle(root, "加粗");
       selectRange(word);
+      const boldSeen = seenNow();
       const boldWord = copyNow();
       await wait(120);
       const para = [...root.querySelectorAll("p")].find((el) => (el.textContent || "").includes("加粗"));
       const paraRange = document.createRange();
       paraRange.selectNodeContents(para);
       selectRange(paraRange);
+      const boldParaSeen = seenNow();
       const boldPara = copyNow();
       await wait(120);
       const mixed = rangeForNeedle(root, "的加粗句");
       selectRange(mixed);
+      const mixedSeen = seenNow();
       const mixedInline = copyNow();
       await wait(120);
       const list = root.querySelector("ul, ol");
       const listRange = document.createRange();
       listRange.selectNodeContents(list);
       selectRange(listRange);
+      const listSeen = seenNow();
       const listMd = copyNow();
       await wait(120);
       const itemWord = rangeForNeedle(list, "说明");
       selectRange(itemWord);
+      const listWordSeen = seenNow();
       const listWord = copyNow();
       await wait(120);
       const item = list.querySelectorAll("li")[1];
       const itemRange = document.createRange();
       itemRange.selectNodeContents(item);
       selectRange(itemRange);
+      const itemSeen = seenNow();
       const itemMd = copyNow();
       await wait(120);
       const table = root.querySelector("table");
@@ -373,6 +386,14 @@ async function main() {
       tableRange.selectNodeContents(table);
       selectRange(tableRange);
       const tableMd = copyNow();
+      await wait(120);
+      const tableClip = (() => {
+        const data = new DataTransfer();
+        const event = new ClipboardEvent("copy", { bubbles: true, cancelable: true });
+        Object.defineProperty(event, "clipboardData", { value: data });
+        document.dispatchEvent(event);
+        return { plain: data.getData("text/plain"), html: data.getData("text/html") };
+      })();
       await wait(120);
       const cell = [...table.querySelectorAll("td")].find((el) => (el.textContent || "").trim() === "甲");
       const cellRange = document.createRange();
@@ -386,48 +407,59 @@ async function main() {
       const allMd = copyNow();
       return {
         boldWord,
+        boldSeen,
         boldPara,
+        boldParaSeen,
         mixedInline,
+        mixedSeen,
         listMd,
+        listSeen,
         listWord,
+        listWordSeen,
         itemMd,
+        itemSeen,
         tableMd,
+        tableClip,
         cellText,
         allMd,
         tableTag: table?.tagName || "",
       };
     });
     assert(
-      richCopy.boldWord === "",
-      `只复制加粗里的文字应保持可见文本，实际「${richCopy.boldWord}」`,
+      richCopy.boldWord === richCopy.boldSeen && richCopy.boldWord.includes("加粗") && !richCopy.boldWord.includes("**"),
+      `只复制加粗里的文字应是选中的文字，实际「${richCopy.boldWord}」选区「${richCopy.boldSeen}」`,
     );
     assert(
-      richCopy.boldPara.includes("**加粗**"),
-      `整段复制应保留加粗标记，实际「${richCopy.boldPara}」`,
+      richCopy.boldPara === richCopy.boldParaSeen && richCopy.boldPara.includes("加粗") && !richCopy.boldPara.includes("**"),
+      `整段复制应是选中的文字，实际「${richCopy.boldPara}」选区「${richCopy.boldParaSeen}」`,
     );
     assert(
-      richCopy.mixedInline.includes("**加粗**"),
-      `跨文字和加粗应保留标记，实际「${richCopy.mixedInline}」`,
+      richCopy.mixedInline === richCopy.mixedSeen && richCopy.mixedInline.includes("加粗") && !richCopy.mixedInline.includes("**"),
+      `跨文字和加粗应是选中的文字，实际「${richCopy.mixedInline}」选区「${richCopy.mixedSeen}」`,
     );
     assert(
-      richCopy.listMd.includes("- 一项说明") && richCopy.listMd.includes("- 二项"),
-      `整份列表应复制为 Markdown，实际「${richCopy.listMd}」`,
+      richCopy.listMd === richCopy.listSeen && richCopy.listMd.includes("一项说明") && richCopy.listMd.includes("二项") && !richCopy.listMd.includes("- "),
+      `整份列表应是选中的文字，实际「${richCopy.listMd}」选区「${richCopy.listSeen}」`,
     );
     assert(
-      richCopy.listWord === "",
-      `列表里只复制文字应保持可见文本，实际「${richCopy.listWord}」`,
+      richCopy.listWord === richCopy.listWordSeen && richCopy.listWord.includes("说明") && !richCopy.listWord.includes("-"),
+      `列表里只复制文字应是选中的文字，实际「${richCopy.listWord}」选区「${richCopy.listWordSeen}」`,
     );
     assert(
-      /[-*] 二项/.test(richCopy.itemMd),
-      `选中整条列表项应复制为 Markdown，实际「${richCopy.itemMd}」`,
+      richCopy.itemMd === richCopy.itemSeen && richCopy.itemMd.includes("二项") && !/^[-*]/.test(richCopy.itemMd.trim()),
+      `选中整条列表项应是选中的文字，实际「${richCopy.itemMd}」选区「${richCopy.itemSeen}」`,
     );
     assert(
       richCopy.tableMd.includes("|") && richCopy.tableMd.includes("甲") && richCopy.tableMd.includes("---"),
       `选中表格应复制为 Markdown 表，实际「${richCopy.tableMd}」 tag=${richCopy.tableTag}`,
     );
     assert(
-      !richCopy.cellText.includes("|"),
-      `表格里只复制一格应保持可见文本，实际「${richCopy.cellText}」`,
+      richCopy.tableClip.plain.includes("|") && richCopy.tableClip.plain.includes("甲") && richCopy.tableClip.html.includes("<table") && richCopy.tableClip.html.includes("甲") && richCopy.tableClip.html.includes("<td"),
+      `选中表格应同时带 HTML 表，纯文本「${richCopy.tableClip.plain}」 html「${richCopy.tableClip.html}」`,
+    );
+    assert(
+      richCopy.cellText.includes("甲") && !richCopy.cellText.includes("|"),
+      `表格里只复制一格应是格子里的文字，实际「${richCopy.cellText}」`,
     );
     assert(
       richCopy.allMd.includes("**加粗**") && richCopy.allMd.includes("| 甲 |") && richCopy.allMd.includes("- 一项"),
