@@ -311,6 +311,7 @@
           },
           input: () => {
             if (previewing || muteInput) return;
+            if (isTableEditFrozen(vditorRoot)) restoreTableEditLayout(vditorRoot);
             scheduleFitTables(vditorRoot);
             scheduleOutlineRefresh();
             syncHistoryChrome();
@@ -474,10 +475,11 @@
           if (text) return text.value;
         }
         if (previewing || !vditor) return markdown;
+        const frozen = isTableEditFrozen(vditorRoot);
         clearMolanTableLayout(vditorRoot);
         sweepOrphanIrNodes(irRootOf(vditor));
         const value = vditor.getValue();
-        scheduleFitTables(vditorRoot);
+        if (!frozen || !restoreTableEditLayout(vditorRoot)) scheduleFitTables(vditorRoot);
         return value;
       },
       cutSelection() {
