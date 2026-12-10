@@ -445,6 +445,78 @@ async function main() {
         `滚轮应能向上滚回（${Math.round(wheeled.afterTable)} → ${Math.round(wheeled.afterUp)}）`,
       );
     }
+
+    // 编辑单元格时冻结列宽；getValue 仍返回不含布局样式的 Markdown
+    {
+      const wideMd = [
+        "编辑表格时列宽保持稳定。",
+        "",
+        "| 编号 | 名称 | 说明文档 | 备注信息 | 负责人 | 状态 | 更新时间 | 链接地址 |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| P-001 | 墨览 Markdown 阅读器 | 打开即阅读，要点再编辑，支持表格、公式、图表和导出。 | 首屏优先 | fengshihao | 进行中 | 2026-12-08 | https://github.com/fengshihao/molan |",
+        "| P-002 | 表格自适应列宽 | 根据每一列最长的英文单词、代码片段和中文字数分配宽度。 | 宽表使用固定布局 | contributor | 待验证 | 2026-12-08 | https://github.com/fengshihao/molan |",
+      ].join("\n");
+      const layout = () => page.evaluate(() => {
+        const table = document.querySelector(".vditor-ir table");
+        return {
+          editing: table.classList.contains("molan-table--editing"),
+          wide: table.classList.contains("molan-table--wide"),
+          width: table.getBoundingClientRect().width,
+          columns: Array.from(table.rows[0]?.cells || []).map((cell) => Math.round(cell.getBoundingClientRect().width)),
+        };
+      });
+
+      await page.evaluate(async (md) => {
+        await window.__molan.setValue(md, true);
+      }, wideMd);
+      await sleep(500);
+      const wideBefore = await layout();
+      assert(wideBefore.wide, "宽表已启用自适应列宽");
+
+      await page.click(".vditor-ir table td");
+      await sleep(80);
+      const frozen = await layout();
+      assert(frozen.editing, "进入单元格后冻结表格列宽");
+      assert(
+        Math.abs(frozen.width - wideBefore.width) < 2,
+        `冻结时表格宽度不变（${Math.round(wideBefore.width)} → ${Math.round(frozen.width)}）`,
+      );
+
+      await page.keyboard.type("连续输入内容");
+      const typed = await layout();
+      assert(typed.editing, "输入后立即恢复冻结布局");
+      assert(
+        Math.abs(typed.width - frozen.width) < 2,
+        `输入过程中表格宽度不变（${Math.round(frozen.width)} → ${Math.round(typed.width)}）`,
+      );
+      assert(
+        typed.columns.every((width, index) => Math.abs(width - frozen.columns[index]) < 2),
+        `输入过程中列宽不变（${frozen.columns.join("/")} → ${typed.columns.join("/")}）`,
+      );
+
+      const saved = await page.evaluate(() => window.__molan.getValue());
+      assert(saved.includes("连续输入内容"), "getValue 读到刚输入的文字");
+      assert(!saved.includes("--molan-col-"), "保存的 Markdown 不含列宽变量");
+      assert(!saved.includes("molan-table--"), "保存的 Markdown 不含布局 class");
+      const afterRead = await layout();
+      assert(afterRead.editing, "序列化后立刻贴回冻结列宽");
+      assert(
+        Math.abs(afterRead.width - frozen.width) < 2,
+        `序列化后表格宽度不变（${Math.round(frozen.width)} → ${Math.round(afterRead.width)}）`,
+      );
+      assert(
+        afterRead.columns.every((width, index) => Math.abs(width - frozen.columns[index]) < 2),
+        `序列化后列宽不变（${frozen.columns.join("/")} → ${afterRead.columns.join("/")}）`,
+      );
+
+      await page.click(".vditor-ir p");
+      await sleep(80);
+      const left = await layout();
+      assert(!left.editing, "离开单元格后解除冻结");
+      const savedAfter = await page.evaluate(() => window.__molan.getValue());
+      assert(!savedAfter.includes("--molan-col-"), "离开单元格后再保存仍不含列宽变量");
+      assert(!savedAfter.includes("molan-table--"), "离开单元格后再保存仍不含布局 class");
+    }
   } catch (err) {
     await shot("error").catch(() => {});
     failures.push(err.stack || String(err));

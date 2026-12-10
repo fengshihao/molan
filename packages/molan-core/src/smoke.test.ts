@@ -239,6 +239,17 @@ test("表格里 Tab 跳到下一格，最后一格再 Tab 加一行", () => {
   assert.match(src, /created\?\.parentElement\?\.cells\?\.\[0\]/);
 });
 
+test("表格单元格编辑期间冻结列宽，序列化前仍清掉布局", () => {
+  const src = editorSrc();
+  assert.match(src, /function captureTableEditLayout\(root, table\)/);
+  assert.match(src, /function restoreTableEditLayout\(root\)/);
+  assert.match(src, /function isTableEditFrozen\(root\)/);
+  assert.match(src, /molan-table--editing/);
+  assert.match(src, /const frozen = isTableEditFrozen\(vditorRoot\)/);
+  assert.match(src, /clearMolanTableLayout\(vditorRoot\)/);
+  assert.match(src, /if \(!frozen \|\| !restoreTableEditLayout\(vditorRoot\)\) scheduleFitTables\(vditorRoot\)/);
+});
+
 test("molan-editor.js 导出 MolanEditor.create", () => {
   const src = editorSrc();
   assert.match(src, /MolanEditor\.create|global\.MolanEditor\s*=/);

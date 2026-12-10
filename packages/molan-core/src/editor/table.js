@@ -10,7 +10,7 @@
     const probe = document.createElement("div");
     probe.className = source?.className || "vditor-reset";
     const clone = table.cloneNode(true);
-    clone.classList.remove("molan-table--wide");
+    clone.classList.remove("molan-table--wide", "molan-table--editing");
     clone.setAttribute("aria-hidden", "true");
     Object.assign(probe.style, {
       position: "fixed",
@@ -70,17 +70,34 @@
   }
 
   function clearMolanTableLayout(root) {
-    root?.querySelectorAll(".molan-table--wide").forEach((table) => {
-      table.classList.remove("molan-table--wide");
+    root?.querySelectorAll(".molan-table--wide, .molan-table--editing").forEach((table) => {
+      table.classList.remove("molan-table--wide", "molan-table--editing");
+      table.style.removeProperty("--molan-table-width");
       for (let index = 1; index <= 12; index += 1) {
         table.style.removeProperty(`--molan-col-${index}`);
       }
     });
   }
 
+  function frozenEditingTable(root) {
+    const state = tableEditState.get(root);
+    if (!state) return null;
+    const tables = editTables(root);
+    const table = tables[state.index];
+    if (
+      tables.length !== state.tableCount
+      || !table
+      || (table.rows[0]?.cells.length || 0) !== state.columnCount
+    ) return null;
+    return table;
+  }
+
   function fitMolanTables(root) {
     if (!root) return;
+    if (isTableEditFrozen(root)) restoreTableEditLayout(root);
+    const frozenTable = frozenEditingTable(root);
     root.querySelectorAll(".vditor-reset table").forEach((table) => {
+      if (table === frozenTable || table.classList.contains("molan-table--editing")) return;
       const host = table.closest(".vditor-reset") || table.parentElement;
       const cap = contentBoxWidth(host);
       if (cap <= 0) return;
@@ -103,6 +120,7 @@
   function watchTables(root) {
     if (!root) return;
     scheduleFitTables(root);
+    bindTableEditStability(root);
     if (watchTables._obs) return;
     watchTables._obs = new ResizeObserver(() => scheduleFitTables(root));
     watchTables._obs.observe(root);
@@ -478,6 +496,7 @@
         lastCell = null;
         hideTableToolbar(bar);
       }
+      resetTableEditLayout(root);
       notifyTableEdit(vditor, root);
       scheduleSync();
     });
@@ -504,7 +523,10 @@
         lastCell = stepped.cell;
         focusTableCell(stepped.cell);
       }
-      if (stepped.added) notifyTableEdit(vditor, root);
+      if (stepped.added) {
+        resetTableEditLayout(root);
+        notifyTableEdit(vditor, root);
+      }
       scheduleSync();
     }, true);
   }

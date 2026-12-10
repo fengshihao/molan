@@ -3540,6 +3540,16 @@
       table-layout: fixed !important;
     }
 
+    /*
+     * 单元格编辑期间冻结列宽。输入时 Vditor 会重建表格并清掉 class/style，
+     * 这里用进入单元格时量到的宽度接住，避免每按一个字就重排。
+     */
+    .vditor-reset table.molan-table--editing {
+      width: var(--molan-table-width) !important;
+      max-width: 100% !important;
+      table-layout: fixed !important;
+    }
+
     .vditor-reset table td,
     .vditor-reset table th {
       padding: 10px 14px !important;
