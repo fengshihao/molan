@@ -33,6 +33,7 @@ export const EDITOR_MODULES = [
   "media.js",
   "cut.js",
   "copy-math.js",
+  "copy-mermaid.js",
   "copy.js",
   "create.js",
   "export-paper.js",

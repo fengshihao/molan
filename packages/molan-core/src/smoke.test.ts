@@ -172,12 +172,15 @@ test("预览复制：选中的文字原样复制，全选、表格和公式保�
   assert.match(src, /function markdownFromPreviewHtml/);
   assert.match(src, /function markdownFromPreviewTable/);
   assert.match(src, /function htmlFromPreviewTable/);
+  assert.match(src, /function htmlFromPreviewSelection/);
   assert.match(src, /setData\("text\/html", rich\)/);
   assert.match(src, /writeText 只会留下纯文本/);
   assert.doesNotMatch(src, /function markdownFromPreviewCode/);
   assert.doesNotMatch(src, /function fencedMarkdownForCodeSelection/);
   assert.doesNotMatch(src, /function expandMarkdownSpan/);
   assert.match(src, /function markdownFromPreviewMath/);
+  assert.match(src, /function plainFromPreviewMermaid/);
+  assert.match(src, /function previewCopySkipsMermaidHtml/);
   assert.match(src, /function findMathSpansInSource/);
   assert.match(src, /function pickMathRawFromSource/);
   assert.match(src, /lute\.HTML2Md/);
