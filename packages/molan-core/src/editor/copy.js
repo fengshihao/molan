@@ -1,4 +1,4 @@
-  /* --- copy: 选中的文字按原样复制；全选、表格、公式才写成 Markdown。表格另附 HTML，Excel 才能按格粘贴 --- */
+  /* --- copy: 选中的文字按原样复制；全选、表格、公式才写成 Markdown。text/plain + text/html 并存：表格 HTML 给 Excel，其余 HTML 给在线文档 --- */
   let previewCopyLute = null;
   let copyGuardAt = 0;
 
@@ -188,6 +188,32 @@
     return hit ? htmlTableFromCells(hit.cells) : "";
   }
 
+  function wrapClipboardHtml(bodyHtml) {
+    const inner = String(bodyHtml || "").trim();
+    if (!inner) return "";
+    return `<html><head><meta charset="utf-8"></head><body>${inner}</body></html>`;
+  }
+
+  function htmlFromPreviewSelection(root, range) {
+    if (!root || !range) return "";
+    const clipped = typeof clipRangeToRoot === "function" ? clipRangeToRoot(root, range) : range;
+    const tableHtml = htmlFromPreviewTable(root, clipped);
+    if (tableHtml) return tableHtml;
+
+    if (rangeCoversElement(clipped, root)) {
+      const clone = root.cloneNode(true);
+      scrubPreviewCopyClone(clone);
+      return wrapClipboardHtml(clone.innerHTML);
+    }
+
+    const box = document.createElement("div");
+    try { box.appendChild(clipped.cloneContents()); } catch (_) { return ""; }
+    scrubPreviewCopyClone(box);
+    const inner = String(box.innerHTML || "").trim();
+    if (!inner && !box.querySelector("img")) return "";
+    return wrapClipboardHtml(inner);
+  }
+
   function markdownFromPreviewTable(source, root, range) {
     const hit = previewTableSelection(root, range);
     if (!hit) return "";
@@ -338,7 +364,7 @@
     if (!md) return "skip";
     // 拦住默认复制，只留下 text/plain。否则选区里的 <code> 在粘贴时会变成反引号。
     const clipped = typeof clipRangeToRoot === "function" ? clipRangeToRoot(root, range) : range;
-    writePreviewCopy(md, event, htmlFromPreviewTable(root, clipped));
+    writePreviewCopy(md, event, htmlFromPreviewSelection(root, clipped));
     copyGuardAt = now;
     return "copy";
   }

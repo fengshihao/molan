@@ -172,6 +172,7 @@ test("预览复制：选中的文字原样复制，全选、表格和公式保�
   assert.match(src, /function markdownFromPreviewHtml/);
   assert.match(src, /function markdownFromPreviewTable/);
   assert.match(src, /function htmlFromPreviewTable/);
+  assert.match(src, /function htmlFromPreviewSelection/);
   assert.match(src, /setData\("text\/html", rich\)/);
   assert.match(src, /writeText 只会留下纯文本/);
   assert.doesNotMatch(src, /function markdownFromPreviewCode/);
