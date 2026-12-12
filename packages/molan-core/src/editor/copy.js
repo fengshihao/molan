@@ -197,6 +197,7 @@
   function htmlFromPreviewSelection(root, range) {
     if (!root || !range) return "";
     const clipped = typeof clipRangeToRoot === "function" ? clipRangeToRoot(root, range) : range;
+    if (previewCopySkipsMermaidHtml(root, clipped)) return "";
     const tableHtml = htmlFromPreviewTable(root, clipped);
     if (tableHtml) return tableHtml;
 
@@ -281,6 +282,8 @@
   function markdownFromPreviewSelection(root, range, source) {
     if (!root || !range) return "";
     const clipped = typeof clipRangeToRoot === "function" ? clipRangeToRoot(root, range) : range;
+    const mermaidPlain = plainFromPreviewMermaid(root, clipped, source);
+    if (mermaidPlain) return mermaidPlain;
     const visible = visibleSelectionText(clipped);
     const hasText = !!visible.replace(/\s+/g, "");
     if (!hasText && !selectionHasImage(clipped)) return "";
