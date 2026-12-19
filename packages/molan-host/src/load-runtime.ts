@@ -61,5 +61,5 @@ export async function loadMolanRuntime(basePath = "/molan"): Promise<void> {
     loadScript(`${base}/vditor/dist/js/icons/ant.js`, "vditorIconScript"),
     loadScript(`${base}/vditor/dist/method.min.js`, "vditorMethodScript"),
   ]);
-  await loadScript(`${base}/molan-editor.js?v=20260916a`, "molanEditorScript");
+  await loadScript(`${base}/molan-editor.js?v=20261219c`, "molanEditorScript");
 }

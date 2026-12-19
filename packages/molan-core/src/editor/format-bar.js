@@ -125,6 +125,7 @@
       italic: "formatItalic",
       strike: "formatStrike",
       "inline-code": "formatInlineCode",
+      highlight: "formatHighlight",
       link: "formatLink",
     };
     bar.querySelectorAll("[data-format]").forEach((btn) => {
@@ -161,6 +162,7 @@
           <button type="button" class="molan-insert-item" data-format="italic"><span>I</span></button>
           <button type="button" class="molan-insert-item" data-format="strike"><span>S</span></button>
           <button type="button" class="molan-insert-item" data-format="inline-code"><span>\`</span></button>
+          <button type="button" class="molan-insert-item" data-format="highlight"><span>H</span></button>
           <button type="button" class="molan-insert-item" data-format="link">
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 9.5l3-3M5 8.2l-1.2 1.2a2.2 2.2 0 1 0 3.1 3.1L8.2 11M11 7.8l1.2-1.2a2.2 2.2 0 1 0-3.1-3.1L7.8 5"/></svg>
           </button>
@@ -229,9 +231,25 @@
       bar.classList.toggle("is-below", below);
     };
 
+    const rangeTouchesMark = (range) => {
+      if (!range) return false;
+      const node = range.commonAncestorContainer;
+      const el = node?.nodeType === 1 ? node : node?.parentElement;
+      if (el?.closest?.("mark")) return true;
+      const root = el?.closest?.(".vditor-reset, #molanPreviewBody") || el;
+      if (!root?.querySelectorAll) return false;
+      return [...root.querySelectorAll("mark")].some((mark) => {
+        try { return range.intersectsNode(mark); } catch (_) { return false; }
+      });
+    };
+
     const syncButtons = () => {
       bar.querySelectorAll("[data-format]").forEach((btn) => {
         const type = btn.getAttribute("data-format");
+        if (type === "highlight") {
+          btn.classList.toggle("is-on", rangeTouchesMark(savedRange));
+          return;
+        }
         const native = vditorRoot.querySelector(`.vditor-toolbar [data-type="${type}"]`);
         btn.classList.toggle("is-on", !!(native && native.classList.contains("vditor-menu--current")));
       });
@@ -281,11 +299,19 @@
       return { range: sel.getRangeAt(0).cloneRange(), text, root };
     };
 
-    const applyPreviewFormat = (type, href) => {
+    const inlineMarker = (type) => (
+      type === "bold" ? "**"
+        : type === "strike" ? "~~"
+          : type === "highlight" ? "=="
+            : type === "inline-code" ? "`"
+              : "*"
+    );
+
+    const applyMarkdownFormat = (type, href, root) => {
       if (!applyMarkdown) return false;
       const src = getMarkdown?.() || "";
-      const around = typeof surroundingFromRange === "function" && savedRange
-        ? surroundingFromRange(getPreviewRoot?.(), savedRange)
+      const around = typeof surroundingFromRange === "function" && savedRange && root
+        ? surroundingFromRange(root, savedRange)
         : { before: "", after: "" };
       const span = pickCollapsedSpan(src, savedText, around.before, around.after);
       if (!span) return false;
@@ -293,12 +319,15 @@
       if (type === "bold") next = wrapInlineMarkdown(src, span.start, span.end, "**", "**");
       else if (type === "italic") next = wrapInlineMarkdown(src, span.start, span.end, "*", "*");
       else if (type === "strike") next = wrapInlineMarkdown(src, span.start, span.end, "~~", "~~");
+      else if (type === "highlight") next = wrapInlineMarkdown(src, span.start, span.end, "==", "==");
       else if (type === "inline-code") next = wrapInlineMarkdown(src, span.start, span.end, "`", "`");
       else if (type === "link") next = wrapPreviewLink(src, span.start, span.end, href);
       if (next === src) return false;
       applyMarkdown(next);
       return true;
     };
+
+    const applyPreviewFormat = (type, href) => applyMarkdownFormat(type, href, getPreviewRoot?.());
 
     const applyLink = (raw) => {
       const href = parseInlineHref(raw);
@@ -344,6 +373,7 @@
         savedText = focus.text;
         positionBar(savedRange);
         bar.querySelectorAll("[data-format]").forEach((btn) => btn.classList.remove("is-on"));
+        syncButtons();
         return;
       }
       const vditor = getVditor?.();
@@ -429,12 +459,15 @@
       if (isPreviewing?.()) return false;
       if (!captureRange() && !(savedRange && savedText)) return false;
       restoreRange();
+      if (type === "highlight") {
+        const ir = vditorRoot.querySelector(".vditor-ir, .vditor-wysiwyg");
+        const ok = applyMarkdownFormat("highlight", "", ir);
+        hideFormatBar();
+        if (ok) return true;
+      }
       if (!clickToolbar(type)) {
         const vditor = getVditor?.();
-        const marker = type === "bold" ? "**"
-          : type === "strike" ? "~~"
-            : type === "inline-code" ? "`"
-              : "*";
+        const marker = inlineMarker(type);
         if (vditor && savedText) {
           try {
             if (typeof vditor.deleteValue === "function") vditor.deleteValue();

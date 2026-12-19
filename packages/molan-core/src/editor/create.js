@@ -151,6 +151,7 @@
       sanitize: true,
       codeBlockPreview: true,
       mathBlockPreview: true,
+      mark: true,
     };
     const lazyLoadImage = `${cdn}/dist/images/img-loading.svg`;
 

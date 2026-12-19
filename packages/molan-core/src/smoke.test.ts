@@ -30,6 +30,10 @@ test("Vditor 菜单拆到 +、选区条和顶栏，并补齐常用项", () => {
   assert.match(src, /"undo", "redo"/);
   assert.match(src, /data-format="strike"/);
   assert.match(src, /data-format="inline-code"/);
+  assert.match(src, /data-format="highlight"/);
+  assert.match(src, /mark:\s*true/);
+  assert.match(src, /rangeTouchesMark/);
+  assert.match(readFileSync(join(root, "src", "molan.css"), "utf8"), /--highlight-bg:\s*#e0b43a/);
   assert.match(src, /id: "h1"/);
   assert.match(src, /id: "quote"/);
   assert.match(src, /id: "ul"/);
@@ -115,6 +119,10 @@ test("墨览选区格式条预览也可改 Markdown，工作台默认不开", ()
   assert.equal(api.wrapInlineMarkdown(md, hit.start, hit.end, "**", "**"), "hello **world** and **world**");
   const inner = api.pickCollapsedSpan(md, "world", "hello ", " and");
   assert.equal(api.wrapInlineMarkdown(md, inner.start, inner.end, "**", "**"), "hello world and world");
+  const marked = "see ==world== later";
+  const markHit = api.pickCollapsedSpan(marked, "world", "see ", " later");
+  assert.equal(api.wrapInlineMarkdown(marked, markHit.start, markHit.end, "==", "=="), "see world later");
+  assert.equal(api.wrapInlineMarkdown("see world later", 4, 9, "==", "=="), "see ==world== later");
 });
 
 test("预览选区会上报前后文，且点输入框折叠选区不会清焦点", () => {

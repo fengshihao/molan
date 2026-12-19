@@ -205,6 +205,7 @@
       formatItalic: "斜体",
       formatStrike: "删除线",
       formatInlineCode: "行内代码",
+      formatHighlight: "高亮",
       formatLink: "链接",
       formatLinkPlaceholder: "https:// 或相对路径",
       undo: "撤销",
@@ -3946,6 +3947,7 @@
       italic: "formatItalic",
       strike: "formatStrike",
       "inline-code": "formatInlineCode",
+      highlight: "formatHighlight",
       link: "formatLink",
     };
     bar.querySelectorAll("[data-format]").forEach((btn) => {
@@ -3982,6 +3984,7 @@
           <button type="button" class="molan-insert-item" data-format="italic"><span>I</span></button>
           <button type="button" class="molan-insert-item" data-format="strike"><span>S</span></button>
           <button type="button" class="molan-insert-item" data-format="inline-code"><span>\`</span></button>
+          <button type="button" class="molan-insert-item" data-format="highlight"><span>H</span></button>
           <button type="button" class="molan-insert-item" data-format="link">
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 9.5l3-3M5 8.2l-1.2 1.2a2.2 2.2 0 1 0 3.1 3.1L8.2 11M11 7.8l1.2-1.2a2.2 2.2 0 1 0-3.1-3.1L7.8 5"/></svg>
           </button>
@@ -4050,9 +4053,25 @@
       bar.classList.toggle("is-below", below);
     };
 
+    const rangeTouchesMark = (range) => {
+      if (!range) return false;
+      const node = range.commonAncestorContainer;
+      const el = node?.nodeType === 1 ? node : node?.parentElement;
+      if (el?.closest?.("mark")) return true;
+      const root = el?.closest?.(".vditor-reset, #molanPreviewBody") || el;
+      if (!root?.querySelectorAll) return false;
+      return [...root.querySelectorAll("mark")].some((mark) => {
+        try { return range.intersectsNode(mark); } catch (_) { return false; }
+      });
+    };
+
     const syncButtons = () => {
       bar.querySelectorAll("[data-format]").forEach((btn) => {
         const type = btn.getAttribute("data-format");
+        if (type === "highlight") {
+          btn.classList.toggle("is-on", rangeTouchesMark(savedRange));
+          return;
+        }
         const native = vditorRoot.querySelector(`.vditor-toolbar [data-type="${type}"]`);
         btn.classList.toggle("is-on", !!(native && native.classList.contains("vditor-menu--current")));
       });
@@ -4102,11 +4121,19 @@
       return { range: sel.getRangeAt(0).cloneRange(), text, root };
     };
 
-    const applyPreviewFormat = (type, href) => {
+    const inlineMarker = (type) => (
+      type === "bold" ? "**"
+        : type === "strike" ? "~~"
+          : type === "highlight" ? "=="
+            : type === "inline-code" ? "`"
+              : "*"
+    );
+
+    const applyMarkdownFormat = (type, href, root) => {
       if (!applyMarkdown) return false;
       const src = getMarkdown?.() || "";
-      const around = typeof surroundingFromRange === "function" && savedRange
-        ? surroundingFromRange(getPreviewRoot?.(), savedRange)
+      const around = typeof surroundingFromRange === "function" && savedRange && root
+        ? surroundingFromRange(root, savedRange)
         : { before: "", after: "" };
       const span = pickCollapsedSpan(src, savedText, around.before, around.after);
       if (!span) return false;
@@ -4114,12 +4141,15 @@
       if (type === "bold") next = wrapInlineMarkdown(src, span.start, span.end, "**", "**");
       else if (type === "italic") next = wrapInlineMarkdown(src, span.start, span.end, "*", "*");
       else if (type === "strike") next = wrapInlineMarkdown(src, span.start, span.end, "~~", "~~");
+      else if (type === "highlight") next = wrapInlineMarkdown(src, span.start, span.end, "==", "==");
       else if (type === "inline-code") next = wrapInlineMarkdown(src, span.start, span.end, "`", "`");
       else if (type === "link") next = wrapPreviewLink(src, span.start, span.end, href);
       if (next === src) return false;
       applyMarkdown(next);
       return true;
     };
+
+    const applyPreviewFormat = (type, href) => applyMarkdownFormat(type, href, getPreviewRoot?.());
 
     const applyLink = (raw) => {
       const href = parseInlineHref(raw);
@@ -4165,6 +4195,7 @@
         savedText = focus.text;
         positionBar(savedRange);
         bar.querySelectorAll("[data-format]").forEach((btn) => btn.classList.remove("is-on"));
+        syncButtons();
         return;
       }
       const vditor = getVditor?.();
@@ -4250,12 +4281,15 @@
       if (isPreviewing?.()) return false;
       if (!captureRange() && !(savedRange && savedText)) return false;
       restoreRange();
+      if (type === "highlight") {
+        const ir = vditorRoot.querySelector(".vditor-ir, .vditor-wysiwyg");
+        const ok = applyMarkdownFormat("highlight", "", ir);
+        hideFormatBar();
+        if (ok) return true;
+      }
       if (!clickToolbar(type)) {
         const vditor = getVditor?.();
-        const marker = type === "bold" ? "**"
-          : type === "strike" ? "~~"
-            : type === "inline-code" ? "`"
-              : "*";
+        const marker = inlineMarker(type);
         if (vditor && savedText) {
           try {
             if (typeof vditor.deleteValue === "function") vditor.deleteValue();
@@ -9353,7 +9387,67 @@
     );
   }
 
-  /* --- copy: 选中的文字按原样复制；全选、表格、公式才写成 Markdown。表格另附 HTML，Excel 才能按格粘贴 --- */
+  /* --- copy-mermaid: 预览里复制流程图时贴回 Mermaid 源码（飞书文本绘图等可编辑） --- */
+  function mermaidHostsInRange(root, range) {
+    if (!root || !range) return [];
+    const all = typeof mermaidDisplayHosts === "function" ? mermaidDisplayHosts(root) : [];
+    const hit = all.filter((host) => {
+      try { return range.intersectsNode(host); } catch (_) { return false; }
+    });
+    return hit.filter((el) => !hit.some((other) => other !== el && other.contains(el)));
+  }
+
+  function rangeWithinMermaidHost(range, host) {
+    if (!range || !host) return false;
+    const contains = (node) => node && (node === host || host.contains(node));
+    return contains(range.startContainer) && contains(range.endContainer);
+  }
+
+  function selectionIsMostlyMermaid(range, host) {
+    if (!range || !host) return false;
+    if (rangeCoversElement(range, host) || rangeWithinMermaidHost(range, host)) return true;
+    try {
+      const box = document.createElement("div");
+      box.appendChild(range.cloneContents());
+      box.querySelectorAll("svg, .molan-diagram-toolbar, button, .vditor-copy").forEach((el) => el.remove());
+      return String(box.textContent || "").replace(/\s+/g, "").length <= 2;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function mermaidSourceForHost(host, source) {
+    if (typeof getMermaidSourceNear === "function") {
+      const near = getMermaidSourceNear(host);
+      if (near) return near;
+    }
+    if (typeof getMermaidShellIndex === "function" && typeof extractMermaidSources === "function") {
+      const idx = getMermaidShellIndex(host);
+      const sources = extractMermaidSources(source);
+      if (idx >= 0 && sources[idx]) return sources[idx];
+      if (sources.length === 1) return sources[0];
+    }
+    return "";
+  }
+
+  function plainFromPreviewMermaid(root, range, source) {
+    if (!root || !range || range.collapsed) return "";
+    const clipped = typeof clipRangeToRoot === "function" ? clipRangeToRoot(root, range) : range;
+    const hosts = mermaidHostsInRange(root, clipped);
+    if (hosts.length !== 1) return "";
+    const host = hosts[0];
+    if (!selectionIsMostlyMermaid(clipped, host)) return "";
+    return mermaidSourceForHost(host, source);
+  }
+
+  function previewCopySkipsMermaidHtml(root, range) {
+    if (!root || !range) return false;
+    const clipped = typeof clipRangeToRoot === "function" ? clipRangeToRoot(root, range) : range;
+    const hosts = mermaidHostsInRange(root, clipped);
+    return hosts.length === 1 && selectionIsMostlyMermaid(clipped, hosts[0]);
+  }
+
+  /* --- copy: 选中的文字按原样复制；全选、表格、公式才写成 Markdown。text/plain + text/html 并存：表格 HTML 给 Excel，其余 HTML 给在线文档 --- */
   let previewCopyLute = null;
   let copyGuardAt = 0;
 
@@ -9362,6 +9456,7 @@
     if (typeof global.Lute?.New === "function") {
       try {
         previewCopyLute = global.Lute.New();
+        if (typeof previewCopyLute.SetMark === "function") previewCopyLute.SetMark(true);
       } catch (_) {
         previewCopyLute = null;
       }
@@ -9543,6 +9638,33 @@
     return hit ? htmlTableFromCells(hit.cells) : "";
   }
 
+  function wrapClipboardHtml(bodyHtml) {
+    const inner = String(bodyHtml || "").trim();
+    if (!inner) return "";
+    return `<html><head><meta charset="utf-8"></head><body>${inner}</body></html>`;
+  }
+
+  function htmlFromPreviewSelection(root, range) {
+    if (!root || !range) return "";
+    const clipped = typeof clipRangeToRoot === "function" ? clipRangeToRoot(root, range) : range;
+    if (previewCopySkipsMermaidHtml(root, clipped)) return "";
+    const tableHtml = htmlFromPreviewTable(root, clipped);
+    if (tableHtml) return tableHtml;
+
+    if (rangeCoversElement(clipped, root)) {
+      const clone = root.cloneNode(true);
+      scrubPreviewCopyClone(clone);
+      return wrapClipboardHtml(clone.innerHTML);
+    }
+
+    const box = document.createElement("div");
+    try { box.appendChild(clipped.cloneContents()); } catch (_) { return ""; }
+    scrubPreviewCopyClone(box);
+    const inner = String(box.innerHTML || "").trim();
+    if (!inner && !box.querySelector("img")) return "";
+    return wrapClipboardHtml(inner);
+  }
+
   function markdownFromPreviewTable(source, root, range) {
     const hit = previewTableSelection(root, range);
     if (!hit) return "";
@@ -9610,6 +9732,8 @@
   function markdownFromPreviewSelection(root, range, source) {
     if (!root || !range) return "";
     const clipped = typeof clipRangeToRoot === "function" ? clipRangeToRoot(root, range) : range;
+    const mermaidPlain = plainFromPreviewMermaid(root, clipped, source);
+    if (mermaidPlain) return mermaidPlain;
     const visible = visibleSelectionText(clipped);
     const hasText = !!visible.replace(/\s+/g, "");
     if (!hasText && !selectionHasImage(clipped)) return "";
@@ -9693,7 +9817,7 @@
     if (!md) return "skip";
     // 拦住默认复制，只留下 text/plain。否则选区里的 <code> 在粘贴时会变成反引号。
     const clipped = typeof clipRangeToRoot === "function" ? clipRangeToRoot(root, range) : range;
-    writePreviewCopy(md, event, htmlFromPreviewTable(root, clipped));
+    writePreviewCopy(md, event, htmlFromPreviewSelection(root, clipped));
     copyGuardAt = now;
     return "copy";
   }
@@ -9862,6 +9986,7 @@
       sanitize: true,
       codeBlockPreview: true,
       mathBlockPreview: true,
+      mark: true,
     };
     const lazyLoadImage = `${cdn}/dist/images/img-loading.svg`;
 

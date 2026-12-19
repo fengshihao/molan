@@ -140,6 +140,20 @@ async function main() {
     assert(previewFirst === true, "默认处于预览模式");
 
     await page.evaluate(async () => {
+      await window.__molan.setValue("这是 ==高亮文字== 和普通句子。", true);
+    });
+    await page.waitForSelector("#molanPreviewBody mark", { timeout: 15000 });
+    const highlightPreview = await page.evaluate(() => {
+      const mark = document.querySelector("#molanPreviewBody mark");
+      return {
+        text: mark?.textContent || "",
+        html: document.getElementById("molanPreviewBody")?.innerHTML || "",
+      };
+    });
+    assert(highlightPreview.text === "高亮文字", `预览应把 ==高亮文字== 渲染成 mark，实际「${highlightPreview.text}」`);
+    assert(!highlightPreview.html.includes("==高亮文字=="), "预览不应再露出高亮等号");
+
+    await page.evaluate(async () => {
       await window.__molan.setValue([
         "[项目](https://github.com/example/pdf-to-mp3)",
         "",

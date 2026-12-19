@@ -7,6 +7,7 @@
     if (typeof global.Lute?.New === "function") {
       try {
         previewCopyLute = global.Lute.New();
+        if (typeof previewCopyLute.SetMark === "function") previewCopyLute.SetMark(true);
       } catch (_) {
         previewCopyLute = null;
       }

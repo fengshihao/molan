@@ -25,6 +25,8 @@
       --ease: cubic-bezier(0.22, 1, 0.36, 1);
       --code-bg: #2a211c;
       --code-fg: #f0e6d8;
+      --highlight-bg: #e4c24c;
+      --highlight-fg: #1c1914;
       --sidebar-fg: #e8e2d6;
       --sidebar-fg-dim: rgba(232, 226, 214, 0.58);
       --sidebar-fg-mute: rgba(232, 226, 214, 0.42);
@@ -92,6 +94,8 @@
       --shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
       --code-bg: #0e0c0a;
       --code-fg: #f0e6d8;
+      --highlight-bg: #e0b43a;
+      --highlight-fg: #1a140c;
       --sidebar-active-bg: rgba(224, 160, 84, 0.16);
       --sidebar-active-border: rgba(240, 196, 138, 0.32);
       --on-accent: #1a140c;
@@ -150,6 +154,8 @@
       --font-mono: "IBM Plex Mono", "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
       --code-bg: #07110c;
       --code-fg: #c8f5d8;
+      --highlight-bg: #cfd84a;
+      --highlight-fg: #0d1411;
       --sidebar-fg: #d7e8dc;
       --sidebar-fg-dim: rgba(215, 232, 220, 0.55);
       --sidebar-fg-mute: rgba(215, 232, 220, 0.38);
@@ -275,6 +281,8 @@
       --font-mono: "JetBrains Mono", "Cascadia Code", "IBM Plex Mono", ui-monospace, monospace;
       --code-bg: #0a0c10;
       --code-fg: #e8eef6;
+      --highlight-bg: #dcb43c;
+      --highlight-fg: #12161c;
       --sidebar-fg: #e2e6ed;
       --sidebar-fg-dim: rgba(226, 230, 237, 0.55);
       --sidebar-fg-mute: rgba(226, 230, 237, 0.38);
@@ -3490,6 +3498,15 @@
     .vditor-reset li { margin: 0.22em 0 !important; }
     .vditor-reset li::marker { color: var(--accent); }
 
+    .vditor-reset mark {
+      color: var(--highlight-fg) !important;
+      background: var(--highlight-bg);
+      padding: 0.08em 0.22em;
+      border-radius: 3px;
+      box-decoration-break: clone;
+      -webkit-box-decoration-break: clone;
+    }
+
     .vditor-reset hr {
       border: none !important;
       height: 1px !important;
@@ -5108,6 +5125,17 @@
     .molan-format-bar [data-format="inline-code"] span {
       font: 600 13px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
     }
+    .molan-format-bar [data-format="highlight"] span {
+      font-weight: 700;
+      color: var(--highlight-fg);
+      background: var(--highlight-bg);
+      border-radius: 3px;
+      padding: 1px 3px;
+    }
+    .molan-format-bar [data-format="highlight"].is-on {
+      background: var(--highlight-bg);
+      color: var(--highlight-fg);
+    }
     .molan-format-bar [data-format="link"] svg {
       width: 16px;
       height: 16px;
@@ -5150,6 +5178,8 @@
         --hairline-strong: rgba(28, 25, 20, 0.12);
         --code-bg: #f3eee4;
         --code-fg: #2a211c;
+        --highlight-bg: #e4c24c;
+        --highlight-fg: #1c1914;
         --code-border: rgba(28, 25, 20, 0.2);
         --table-bg: #f6f0e6;
         --table-line: rgba(28, 25, 20, 0.16);

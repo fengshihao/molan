@@ -118,6 +118,7 @@
       formatItalic: "斜体",
       formatStrike: "删除线",
       formatInlineCode: "行内代码",
+      formatHighlight: "高亮",
       formatLink: "链接",
       formatLinkPlaceholder: "https:// 或相对路径",
       undo: "撤销",
